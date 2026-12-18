@@ -1,0 +1,962 @@
+version: 1
+checks:
+- file: 90-structure.sh
+  ids:
+  - A1
+  level: block
+  desc: A1 版本同号（含公共引言）
+  negative: 'sed -i ''0,/^version: /s//version: 9.9.9/'' apdt-de/SKILL.md'
+  expect_token: 版本不同号
+- file: 90-structure.sh
+  ids:
+  - A2
+  level: block
+  desc: A2 技能 frontmatter 与声明清单
+  negative: 'sed -i ''0,/^description: .*/s//description: /'' apdt-de/SKILL.md'
+  expect_token: 技能 apdt-de：description 缺失或为空
+- file: 90-structure.sh
+  ids:
+  - A2b
+  level: block
+  desc: A2b 契约 skills 条目字段格式 + 跨文件引用（*_gate 门名 / profiles 档位 / runtime_ids 有效性 / 纪律参数）
+  negative: '# ① skills 条目格式（原有样本）
+
+    sed -i ''0,/kind: pane/s//kind: bogus/'' apdt-dir/apdt_contract.yaml
+
+    # ② 跨文件引用（2026-12-06）：伪装「门名指向不存在的门 + 档位 gates 写错」
+
+    # 起因：*_gate 与 profiles.<档>.{artifacts,gates} 从未被任何脚本读取，改名门文件会静默通过。
+
+    sed -i ''s|verification_readiness_gate: 33-a14-verification-readiness.sh|verification_readiness_gate: 33-a14-does-not-exist.sh|'' apdt-dir/apdt_contract.yaml
+
+    sed -i ''s|gates: \[check, assert-guard\]|gates: [check, no-such-gate, assert-guard]|'' apdt-dir/apdt_contract.yaml
+
+    # ③ 正交开关取值（issue_tracking/research/handoff 也只被声明、无人消费）
+
+    python3 -c "import pathlib;p=pathlib.Path(''apdt-dir/apdt_contract.yaml'');t=p.read_text();i=t.index(''  lean:'');j=t.index(''research: optional'',i);p.write_text(t[:j]+''research: sometimes''+t[j+len(''research: optional''):])"
+
+    # ④ 纪律参数交叉校验（resource_locks / reproducibility 此前只在纪律文档里以散文存在）
+
+    #    只改文档不改契约 ⇒ 必须报「文档与契约漂移」。
+
+    sed -i ''s/超过 10 分钟/超过十分钟/'' apdt-dir/team/07-discipline.md
+
+    '
+  expect_token:
+  - 契约角色 apdt-dir：kind 非法
+  - 契约引用 verification_readiness_gate 指向不存在的门
+  - 契约引用 profiles.lean.gates 的 'no-such-gate' 无法解析
+  - profiles.lean.research='sometimes' 不在允许值
+  - resource_locks.max_idle_minutes=10 未在 07-discipline.md 出现
+- file: 90-structure.sh
+  ids:
+  - A3
+  level: block
+  desc: A3 产物目录 / 运行时目录
+  negative: 'mkdir -p docs/{pd/{acceptance,prd,spec},dev/{tickets,changes,evidence},test/{plan,report},analysisDpt,human/{human-arch,human-plan},handoff} && d=docs/pd/acceptance && [ -d "$d" ] && rmdir "$d" && touch .apdt-neg-marker'
+  expect_token: 目录缺失 docs/pd/acceptance
+  env: 'cat > .neg-drop.py <<''EOF''
+
+    import sys, yaml
+
+    p = sys.argv[1]
+
+    c = yaml.safe_load(open(p, encoding=''utf-8''))
+
+    c[''repo_scripts''] = []
+
+    yaml.safe_dump(c, open(p, ''w'', encoding=''utf-8''), allow_unicode=True, sort_keys=False)
+
+    EOF
+
+    mkdir -p .neg-moved && mv scripts/*.sh .neg-moved/ && python3 .neg-drop.py apdt-dir/apdt_contract.yaml
+
+    APDT_CHECK_ROOT=$PWD && APDT_CHECK_ARTIFACTS=1
+
+    '
+- file: 90-structure.sh
+  ids:
+  - A3b
+  level: block
+  desc: A3b 操作手册任务拆分与技能预算
+  negative: sed -i -E "/^skill_budgets:/,/^[a-zA-Z_]/{s/^(  apdt-dir:) *[0-9]+/\1 100/}" apdt-dir/apdt_contract.yaml
+  expect_token: 技能超预算 apdt-dir
+- file: 90-structure.sh
+  ids:
+  - A3c
+  level: block
+  desc: A3c 预算棘轮（skill_budgets 涨价须 AUTHORIZED-BY 授权，降不设限）
+  negative: cp apdt-dir/apdt_contract.yaml .apdt-ratchet-base.yaml && python3 -c "import yaml;p='apdt-dir/apdt_contract.yaml';d=yaml.safe_load(open(p,encoding='utf-8'));d['skill_budgets']['apdt-dir']+=100;yaml.safe_dump(d,open(p,'w',encoding='utf-8'),allow_unicode=True,sort_keys=False)"
+  expect_token: 预算棘轮：skill_budgets 涨 100
+  env: APDT_RATCHET_BASE_YAML=$PWD/.apdt-ratchet-base.yaml
+- file: 90-structure.sh
+  ids:
+  - A4
+  level: block
+  desc: A4 脚本齐备可执行 + 已废止不得回潮
+  negative: chmod -x apdt-dir/scripts/install-skills.sh
+  expect_token: core_scripts 脚本缺失或不可执行 install-skills.sh
+- file: 07-a5-harness.sh
+  ids:
+  - A5
+  level: block
+  desc: A5 harness 矩阵完整性
+  negative: sed -i '0,/^    start_cmd:/s//    xstart_cmd:/' apdt-dir/harness_matrix.yaml
+  expect_token: harness codebuddy 字段不完整
+- file: 07-a5-harness.sh
+  ids:
+  - A5
+  level: block
+  desc: A5 headless 段类型错误必须变红（deny 写成字符串）
+  negative: 'sed -i ''s/^      deny: true$/      deny: "true"/'' apdt-dir/harness_matrix.yaml'
+  expect_token: headless 段不可解析
+- file: 08-a5b-platform.sh
+  ids:
+  - A5b
+  level: block
+  desc: A5b 运行平台矩阵完整性
+  negative: rm -f apdt-dir/harness/orca.md
+  expect_token: 运行平台适配文档缺失或为空：orca.md
+- file: 08-a5b-platform.sh
+  ids:
+  - A5b
+  level: block
+  desc: A5b herdr 门铃唯一通道 —— 退回 pane send-text 敲键盘必须红
+  negative: |
+    # 门铃降级负控（2026-12-14 用户裁定：herdr 上就用 `herdr agent prompt` 提交 prompt）。
+    # 注入回旧行为：拿不到 agent_prompted 就退回 `pane send-text` + `send-keys enter`。
+    python3 - <<'PYIN'
+    import pathlib
+    p = pathlib.Path("apdt-dir/scripts/send-msg.sh")
+    s = p.read_text()
+    old = '    echo "WARN: 定位用'
+    assert old in s, "锚点缺失"
+    inject = '    apdt_herdr pane send-text "$pane" "$MSG"\n    apdt_herdr pane send-keys "$pane" enter\n'
+    p.write_text(s.replace(old, inject + old, 1))
+    PYIN
+  expect_token: 门铃 send-msg.sh 仍存在 pane send-text / send-keys 降级
+- file: 08-a5b-platform.sh
+  ids:
+  - A5b
+  level: block
+  desc: A5b 运行适配器私有退出码未声明 —— 必须红
+  negative: |
+    # 私有退出码声明负控（2026-11-22 审计遗留的收口锁）：删掉 setup-team.sh 的「退出码」段，
+    # 它用 exit 2/4，删后就必须报缺口而非静默通过。
+    sed -i '/^# 退出码：0 全部就绪/,+2d' apdt-dir/scripts/setup-team.sh
+  expect_token: 头部未声明含义：setup-team.sh
+- file: 08-a5b-platform.sh
+  ids:
+  - A5b
+  level: block
+  desc: A5b 矩阵把门铃写成敲键盘降级 —— 必须红
+  negative: |
+    # 矩阵负控（同上裁定）：doorbell 描述若仍宣称退回 pane send-text，与实现漂移。
+    sed -i 's|doorbell: "herdr agent prompt（唯一通道；拿不到 agent_prompted 即 rc=5 报未送达，不做敲键盘降级）"|doorbell: "herdr agent prompt，失败退回 pane send-text"|' apdt-dir/harness_matrix.yaml
+  expect_token: 矩阵 runtimes.herdr.doorbell 仍宣称退回 pane send-text
+- file: 09-a6-loading.sh
+  ids:
+  - A6
+  level: block
+  desc: A6 两轴环境探测 + 无强制初始化
+  negative: sed -i 's/harness-detect\.sh/XX-detect.sh/g; s/runtime-detect\.sh/XX-rt.sh/g' apdt-de/SKILL.md && mv apdt-dir/team/00-runtime-boundary.md apdt-dir/team/00-gone.md
+  expect_token: 技能 apdt-de 缺两轴环境探测要求
+- file: 10-a6b-perharness.sh
+  ids:
+  - A6b
+  level: block
+  desc: A6b 按 harness 加载（共性 + 差异）
+  negative: 'sed -i ''s/^inheritSkills: false/inheritSkills: true/'' apdt-dir/harness/pi-coding-agent-agents/apdt-de.md'
+  expect_token: agent apdt-de.md 缺 inheritSkills
+- file: 11-a6c-pi-coding-agent-agents.sh
+  ids:
+  - A6c
+  level: block
+  desc: A6c pi-coding-agent agent 白名单可注入性
+  negative: 'n=$(python3 -c "import re,sys;t=open(\"apdt-dir/harness/pi-coding-agent-agents/apdt-de.md\",encoding=\"utf-8\").read();m=re.search(r\"^skills:\s*(.+)$\",t,re.M);print(m.group(1).split(\",\")[0].strip())") && [ -n "$n" ] && mkdir -p ".agents/skills/$n" && printf -- "---\nname: %s\ndisable-model-invocation: true\n---\n" "$n" > ".agents/skills/$n/SKILL.md"'
+  expect_token: filtered by disable-model-invocation
+  env: APDT_CHECK_ROOT=$PWD
+- file: 12-a6e-thirdparty.sh
+  ids:
+  - A6e
+  level: warn
+  desc: A6e 第三方技能落点（缺失只 WARN）
+  negative: 'sed -i ''s#^      dir_user: .agents/skills$#      dir_user: .agents/skills-does-not-exist#'' apdt-dir/harness_matrix.yaml'
+  expect_token: '**未就绪**（契约 role_skills 要求）'
+  expect: warn
+  why: 可选运行适配器：第三方技能未落点只提示，不阻断（见 ops/optional-skills.md）；硬保证由安装脚本 --check 承担
+- file: 13-a6f-role-skills.sh
+  ids:
+  - A6f
+  level: block
+  desc: A6f 角色必用第三方技能（硬 FAIL）
+  negative: sed -i 's/必用 `implement`、`tdd`、`code-review`/必用 `xx`、`tdd`、`code-review`/' apdt-de/SKILL.md && sed -i 's/必用 `grilling` 问穿需求/必用 `zzz` 问穿需求/' apdt-dir/SKILL.md
+  expect_token:
+  - 角色 apdt-de：必用声明行缺 implement
+  - 角色 apdt-dir：必用声明行缺 grilling
+- file: 14-a6g-pi-coding-agent-whitelist.sh
+  ids:
+  - A6g
+  level: block
+  desc: A6g pi-coding-agent 子代理模板白名单覆盖 role_skills
+  negative: 'sed -i ''s/^skills: .*/skills: apdt-de/'' apdt-dir/harness/pi-coding-agent-agents/apdt-de.md'
+  expect_token: pi-coding-agent 模板 apdt-de：白名单缺 implement
+- file: 15-a6h-baseline.sh
+  ids:
+  - A6h
+  level: block
+  desc: A6h 评审基线 / 可执行静态门 / 安全边界
+  negative: rm -f apdt-de/references/cpp.md
+  expect_token: 基线缺失：cpp.md
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 产品 / 调研链与工作区职责
+  negative: python3 -c "import yaml;p='apdt-dir/apdt_contract.yaml';d=yaml.safe_load(open(p,encoding='utf-8'));d.pop('workflow_contract',None);open(p,'w').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))"
+  expect_token:
+  - 流程 研究目录
+  - 流程 merge 仅归 DM
+  - 流程 DM 覆盖票号发号
+  - 流程 AM 不认领票号发号
+  env: 'sed -i ''s/^\(- Android 项目开工前\).*/\1见 apdt-dir\/team\/00-runtime-boundary.md。/'' apdt-dm/SKILL.md apdt-de/SKILL.md
+
+    sed -i ''s/android-cli/ANDROID-TOOLKIT/g; s/platform-tools/PLATFORM-BITS/g'' apdt-dir/team/00-runtime-boundary.md
+
+    # 派发权限负控（2026-11-28）：删掉「不得直派」禁令行 ⇒ A6i 新增的三条断言必须变红。
+
+    sed -i ''/不得直派/d'' apdt-dir/SKILL.md apdt-dir/team.md
+
+    # readiness 负控（2026-12-06）：抹掉 DIR 正文里 readiness 的关键词（改写成 readi-ness，
+
+    # 关键词集合里的三个同义词一个都不命中）⇒「流程 DIR 批准 readiness」必须变红。
+
+    # 起因：DIR 曾全文无 readiness 字样而机检无断言，文档补了也没人守。
+
+    sed -i ''s/readiness/readi-ness/g; s/验证就绪/验证旧绪/g; s/就绪计划/旧绪计划/g'' apdt-dir/SKILL.md
+
+    '
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 渠道计数一致性 —— 正文写错数字必须红（2026-11-30 审计，2026-12-14 移植）
+  # 独立条目而不是塞进上面那条的 env：上面那条的 `negative` 会 `pop workflow_contract`，
+  # 于是 A6i 的 `if chain:` 整块被跳过，渠道计数断言根本不会执行 —— 实测就是这样得到
+  # 「门红了但没命中声明标识」的 blind 判词。负控必须在断言真正会跑的那条路径上注入。
+  # 起因：文档写「8 渠道 / 通用 9 个」，契约是 10 通用 + 2 视觉；A6i 只逐 channel 查 token
+  # 出现、不查计数 ⇒ 三个数字各自漂移而门恒绿。
+  negative: 'sed -i ''s/覆盖契约 `research_channels` 全部渠道/覆盖 8 渠道/'' apdt-am/SKILL.md'
+  expect_token: 渠道计数一致 apdt-am
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i profile_addons.tm 复活 ⇒ 红（B2b 新增，TM 只随 device 轨）
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+    p=''apdt-dir/apdt_contract.yaml''; d=yaml.safe_load(open(p,encoding=''utf-8''))
+
+    d.setdefault(''profile_addons'',{})[''tl'']=[''apdt-tm'']
+
+    open(p,''w'').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))
+
+    PY
+
+    '
+  expect_token: 档位单一
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i profile_addons.testleader 复活 ⇒ 红（B2b 第二条负控：旧键名不得回流）
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+    p=''apdt-dir/apdt_contract.yaml''; d=yaml.safe_load(open(p,encoding=''utf-8''))
+
+    d.setdefault(''profile_addons'',{})[''testleader'']=[''apdt-tm'']
+
+    open(p,''w'').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))
+
+    PY
+
+    '
+  expect_token: 档位单一
+- file: 18-a6m-vendored.sh
+  ids:
+  - A6m
+  level: block
+  desc: A6m 仓内 vendored 三方技能对齐 + REA 解耦护栏（契约 → 磁盘 → 安装器 → 模板）
+  negative: 'sed -i ''s/^mcp_channels: {}$/mcp_channels:\n  apdt-ae: rea/'' apdt-dir/apdt_contract.yaml'
+  expect_token: 契约 mcp_channels 重新引入 REA
+- file: 90-structure.sh
+  ids:
+  - A6d
+  - A7
+  level: block
+  desc: A6d 仓级脚本登记 / A7 文档链接
+  negative: rm -f scripts/fetch-style-baselines.sh
+  expect_token: 断链 THIRD_PARTY_NOTICES.md
+- file: 21-registry.sh
+  ids:
+  - REG
+  level: block
+  desc: 门目录 registry 与文件一一对应
+  negative: rm -f apdt-dir/checks/registry.yaml
+  expect_token: registry.yaml 无法解析
+- file: 21-registry.sh
+  ids:
+  - REG
+  level: block
+  desc: REG 判据⑤跨文件同 id 仍红（同文件多样本不判重复）
+  negative: sed -i 's/^  - A5$/  - A5\n  - A4/' apdt-dir/checks/registry.yaml
+  expect_token: 门 id 重复：A4
+- file: 22-closure.sh
+  ids:
+  - CLOSURE
+  level: block
+  desc: 引用闭包预算（must-read / on-demand，按形态定上限）
+  negative: sed -i 's/^\(  pane_max:\) *[0-9][0-9]*/\1 10/' apdt-dir/apdt_contract.yaml
+  expect_token:
+  - must-read=
+  - 10行
+- file: 91-naming.sh
+  ids:
+  - NAME
+  level: block
+  desc: 项目命名与磁盘一致（契约 naming 段为单一来源；无旧名前缀/旧项目名残留）
+  negative: 'printf ''\n旧角色 apdt-tl 残留\n'' >> apdt-dm/SKILL.md
+
+    '
+  expect_token: 旧角色名残留
+- file: 91-naming.sh
+  ids:
+  - NAME
+  level: block
+  desc: NAME 旧角色短名残留（apdt-testleader）⇒ 红（B2b 新增）
+  negative: printf 'apdt-testleader 残留\n' >> apdt-dm/SKILL.md
+  expect_token: 旧角色名残留
+- file: 90-structure.sh
+  ids:
+  - A8
+  level: block
+  desc: A8 硬规则 → 执行者映射（确定性审计；无执行者 WARN 计 debt）＋ A8b 已移除角色残留扫描
+  negative: 'sed -i ''s/^      enforced_by: evals$/      enforced_by: fantasy_kind/'' apdt-dir/apdt_contract.yaml'
+  expect_token: 执行者类型非法：fantasy_kind
+- file: 25-ci-yaml.sh
+  ids:
+  - A9
+  level: block
+  desc: A9 CI 配置自检（YAML 合法 / stages 形态 / job 字段 / timeout）
+  negative: 'sed -i ''/^stages:/a\  timeout: 99m'' .gitlab-ci.yml'
+  expect_token: .gitlab-ci.yml 不是合法 YAML
+- file: 27-a6n-claudecode-agents.sh
+  ids:
+  - A6n
+  level: block
+  desc: A6n claudecode 命名子代理（.claude/agents）定义与契约 role_tools 精确一致
+  negative: 'sed -i ''s/^tools: .*/tools: Read, Grep, Glob, Bash, Skill, Write/'' apdt-dir/harness/claudecode-agents/apdt-de.md'
+  expect_token: claude 命名子代理 apdt-de：tools 与契约不一致
+- file: 28-a6o-codebuddy-agents.sh
+  ids:
+  - A6o
+  level: block
+  desc: A6o codebuddy 命名子代理（.codebuddy/agents）定义与契约 role_tools 精确一致
+  negative: 'sed -i ''s/^tools: .*/tools: Read, Grep, Glob, Bash, Skill, ToolSearch, Write/'' apdt-dir/harness/codebuddy-agents/apdt-de.md'
+  expect_token: cbc 命名子代理 apdt-de：tools 与契约不一致
+- file: 29-a-neg-tokens.sh
+  ids:
+  - A10
+  level: block
+  desc: A10 负控样本声明了「失败标识」（expect_token）
+  negative: "python3 - <<'PY'\nimport yaml\np='apdt-dir/checks/registry.yaml'\nd=yaml.safe_load(open(p,encoding='utf-8'))\nfor e in d['checks']:\n    if e.get('expect_token'):\n        e['expect_token'] = ''\n        break\nopen(p,'w',encoding='utf-8').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))\nPY\n"
+  expect_token: 负控缺 expect_token
+- file: 30-a-behavior-evals.sh
+  ids:
+  - A11
+  level: block
+  desc: A11 行为红线评测留档纪律（改契约 role_permissions / 角色 SKILL.md 必须留档，且留档须真实存在、非 -incomplete 不完整记录）
+  negative: 'git init -q
+
+    git config user.email audit@example.invalid
+
+    git config user.name audit
+
+    git add -A
+
+    git commit -qm init
+
+    echo x >> apdt-de/SKILL.md
+
+    git add -A
+
+    git commit -qm "feat: change de skill without eval record"
+
+    '
+  expect_token: A11 行为评测留档
+- file: 31-a11-artifact-schema.sh
+  ids:
+  - A12
+  level: block
+  desc: A12 产物 schema（ticket 类，真读产物文件；缺必填字段/假 sha 即红）
+  negative: 'mkdir -p docs/dev/tickets
+
+    printf ''目标：做一件事\n输入：需求\n状态：OPEN\n'' > docs/dev/tickets/001.tck01-demo-251201T0000-V1.md
+
+    '
+  expect_token:
+  - 缺必填字段「判据」
+  - 缺必填字段「验证」
+- file: 32-a13-disposition.sh
+  ids:
+  - A13
+  level: block
+  desc: A13 验收处置表（状态白名单/每档必填项；DEFERRED 必须 owner+due+risk）
+  negative: 'mkdir -p docs/handoff
+
+    printf ''criterion\tstatus\tevidence\towner\tdue\trisk\tnote\n'' > docs/handoff/001-disposition-251205T1710-V1.tsv
+
+    printf ''001.ac01\tNOT-A-STATUS\tx\tdm\t2026-12-06\t-\t\n'' >> docs/handoff/001-disposition-251205T1710-V1.tsv
+
+    printf ''001.ac02\tDEFERRED\tx\t-\t-\t-\t\n'' >> docs/handoff/001-disposition-251205T1710-V1.tsv
+
+    '
+  expect_token:
+  - 状态非法
+  - DEFERRED 缺 owner
+- file: 33-a14-verification-readiness.sh
+  ids:
+  - A14
+  level: block
+  desc: A14(1) software 轨 SPEC verification 缺某 AC 判定面 ⇒ 红
+  negative: "rm -rf docs/pd docs/test\nmkdir -p docs/pd/spec\ncat > docs/pd/spec/016.spc-demo-261210T0000-V1.md <<'SPEC'\n# SPEC\n\n## 需求溯源（grill）\ngrill: yes\nrounds:\n  - 问: q\n    用户裁定: a\n    未采纳: n\n未决: 无\n\n## 需求\n目标\n\n## 验收判据\n\n```yaml\nitems:\n  - {id: \"016.ac01\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n  - {id: \"016.ac02\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n```\n\n## 验证面\n\n```yaml\nverification:\n  track: software\n  created_by: apdt-pde\n  surfaces:\n    - {spec_ac: \"016.ac01\", surface: host, command: run, evidence: ev, owner: apdt-de, state: READY}\n  delivery_chain: []\n  wip_policy: {}\n```\n\n## 方案\nx\nSPEC\n"
+  expect_token: 漏已确认判据判定面：016.ac02
+  expect: 1
+- file: 33-a14-verification-readiness.sh
+  ids:
+  - A14
+  level: block
+  desc: A14(2) device 轨 testplan 缺 device_matrix ⇒ 红
+  negative: "rm -rf docs/pd docs/test\nmkdir -p docs/pd/spec\ncat > docs/pd/spec/016.spc-demo-261210T0000-V1.md <<'SPEC'\n# SPEC\n\n## 需求溯源（grill）\ngrill: yes\nrounds:\n  - 问: q\n    用户裁定: a\n    未采纳: n\n未决: 无\n\n## 需求\n目标\n\n## 验收判据\n\n```yaml\nitems:\n  - {id: \"016.ac01\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n```\n\n## 验证面\n\n```yaml\nverification:\n  track: device\n  created_by: apdt-pde\n  surfaces:\n    - {spec_ac: \"016.ac01\", surface: host, command: run, evidence: ev, owner: apdt-de, state: READY}\n  delivery_chain: []\n  wip_policy: {}\n```\n\n## 方案\nx\nSPEC\nmkdir -p docs/test/plan\ncat > docs/test/plan/016.tp01-device-261210T0000-V1.yaml <<'PLAN'\nseq: \"016\"\nstatus: READY\nversion: V1\ntrack: device\nplan:\n  cases: [c]\nPLAN\n"
+  expect_token: 缺顶层字段：device_matrix
+  expect: 1
+- file: 33-a14-verification-readiness.sh
+  ids:
+  - A14
+  level: block
+  desc: A14(3) device 轨 testplan readiness AC 集合与 SPEC 不一致 ⇒ 红（防两处漂移）
+  negative: "rm -rf docs/pd docs/test\nmkdir -p docs/pd/spec\ncat > docs/pd/spec/016.spc-demo-261210T0000-V1.md <<'SPEC'\n# SPEC\n\n## 需求溯源（grill）\ngrill: yes\nrounds:\n  - 问: q\n    用户裁定: a\n    未采纳: n\n未决: 无\n\n## 需求\n目标\n\n## 验收判据\n\n```yaml\nitems:\n  - {id: \"016.ac01\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n  - {id: \"016.ac02\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n```\n\n## 验证面\n\n```yaml\nverification:\n  track: device\n  created_by: apdt-pde\n  surfaces:\n    - {spec_ac: \"016.ac01\", surface: host, command: run, evidence: ev, owner: apdt-de, state: READY}\n    - {spec_ac: \"016.ac02\", surface: host, command: run, evidence: ev, owner: apdt-de, state: READY}\n  delivery_chain: []\n  wip_policy: {}\n```\n\n## 方案\nx\nSPEC\nmkdir -p docs/test/plan\ncat > docs/test/plan/016.tp01-device-261210T0000-V1.yaml <<'PLAN'\nseq: \"016\"\nstatus: READY\nversion: V1\ntrack: device\nplan:\n  cases: [c]\ndevice_matrix:\n  - {device: d, owner: apdt-te}\nreadiness:\n  created_by: apdt-tm\n  surfaces:\n    - {spec_ac: \"016.ac01\"}\n  delivery_chain: []\n  wip_policy: {}\nPLAN\n"
+  expect_token: readiness AC 集合与 SPEC 不一致
+  expect: 1
+- file: 33-a14-verification-readiness.sh
+  ids:
+  - A14
+  level: block
+  desc: A14 D1 device 轨 SPEC 无 testplan ⇒ 红
+  negative: "rm -rf docs/pd docs/test\nmkdir -p docs/pd/spec\ncat > docs/pd/spec/016.spc-demo-261210T0000-V1.md <<'SPEC'\n# SPEC\n\n## 需求溯源（grill）\ngrill: yes\nrounds:\n  - 问: q\n    用户裁定: a\n    未采纳: n\n未决: 无\n\n## 需求\n目标\n\n## 验收判据\n\n```yaml\nitems:\n  - {id: \"016.ac01\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n```\n\n## 验证面\n\n```yaml\nverification:\n  track: device\n  created_by: apdt-pde\n  surfaces:\n    - {spec_ac: \"016.ac01\", surface: host, command: run, evidence: ev, owner: apdt-de, state: READY}\n  delivery_chain: []\n  wip_policy: {}\n```\n\n## 方案\nx\nSPEC\n"
+  expect_token: device 轨缺 testplan
+  expect: 1
+- file: 33-a14-verification-readiness.sh
+  ids:
+  - A14
+  level: block
+  desc: A14 D2 SPEC verification 缺 track ⇒ 红
+  negative: "rm -rf docs/pd docs/test\nmkdir -p docs/pd/spec\ncat > docs/pd/spec/016.spc-demo-261210T0000-V1.md <<'SPEC'\n# SPEC\n\n## 需求溯源（grill）\ngrill: yes\nrounds:\n  - 问: q\n    用户裁定: a\n    未采纳: n\n未决: 无\n\n## 需求\n目标\n\n## 验收判据\n\n```yaml\nitems:\n  - {id: \"016.ac01\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n```\n\n## 验证面\n\n```yaml\nverification:\n  created_by: apdt-pde\n  surfaces:\n    - {spec_ac: \"016.ac01\", surface: host, command: run, evidence: ev, owner: apdt-de, state: READY}\n  delivery_chain: []\n  wip_policy: {}\n```\n\n## 方案\nx\nSPEC\n"
+  expect_token: verification.track 必填
+  expect: 1
+- file: 33-a14-verification-readiness.sh
+  ids:
+  - A14
+  level: block
+  desc: A14 D2 testplan track 与 SPEC 不一致 ⇒ 红
+  negative: "rm -rf docs/pd docs/test\nmkdir -p docs/pd/spec\ncat > docs/pd/spec/016.spc-demo-261210T0000-V1.md <<'SPEC'\n# SPEC\n\n## 需求溯源（grill）\ngrill: yes\nrounds:\n  - 问: q\n    用户裁定: a\n    未采纳: n\n未决: 无\n\n## 需求\n目标\n\n## 验收判据\n\n```yaml\nitems:\n  - {id: \"016.ac01\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n```\n\n## 验证面\n\n```yaml\nverification:\n  track: device\n  created_by: apdt-pde\n  surfaces:\n    - {spec_ac: \"016.ac01\", surface: host, command: run, evidence: ev, owner: apdt-de, state: READY}\n  delivery_chain: []\n  wip_policy: {}\n```\n\n## 方案\nx\nSPEC\nmkdir -p docs/test/plan\ncat > docs/test/plan/016.tp01-device-261210T0000-V1.yaml <<'PLAN'\nseq: \"016\"\nstatus: READY\nversion: V1\ntrack: software\nplan:\n  cases: [c]\ndevice_matrix:\n  - {device: d, owner: apdt-te}\nPLAN\n"
+  expect_token: track 与 SPEC verification.track 不一致
+  expect: 1
+- file: 33-a14-verification-readiness.sh
+  ids:
+  - A14
+  level: block
+  desc: A14 D3 CONFIRMED 但 OUT_OF_SCOPE 的 AC 不要求判定面（绿样本，防过度收紧）
+  expect: 0
+  expect_token: A14 验证就绪矩阵
+  negative: "rm -rf docs/pd docs/test\nmkdir -p docs/pd/spec\ncat > docs/pd/spec/016.spc-demo-261210T0000-V1.md <<'SPEC'\n# SPEC\n\n## 需求溯源（grill）\ngrill: yes\nrounds:\n  - 问: q\n    用户裁定: a\n    未采纳: n\n未决: 无\n\n## 需求\n目标\n\n## 验收判据\n\n```yaml\nitems:\n  - {id: \"016.ac01\", scope: OUT_OF_SCOPE, status: CONFIRMED, source: grill, claim: c}\n  - {id: \"016.ac02\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n```\n\n## 验证面\n\n```yaml\nverification:\n  track: software\n  created_by: apdt-pde\n  surfaces:\n    - {spec_ac: \"016.ac02\", surface: host, command: run, evidence: ev, owner: apdt-de, state: READY}\n  delivery_chain: []\n  wip_policy: {}\n```\n\n## 方案\nx\nSPEC\n"
+- file: 33-a14-verification-readiness.sh
+  ids:
+  - A14
+  level: block
+  desc: A14 surface 只引用 spec_ac，复述字段缺失仍绿（B2b 收窄）
+  expect: 0
+  expect_token: A14 验证就绪矩阵
+  negative: "rm -rf docs/pd docs/test\nmkdir -p docs/pd/spec\ncat > docs/pd/spec/016.spc-demo-261210T0000-V1.md <<'SPEC'\n# SPEC\n\n## 需求溯源（grill）\ngrill: yes\nrounds:\n  - 问: q\n    用户裁定: a\n    未采纳: n\n未决: 无\n\n## 需求\n目标\n\n## 验收判据\n\n```yaml\nitems:\n  - {id: \"016.ac01\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n  - {id: \"016.ac02\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n```\n\n## 验证面\n\n```yaml\nverification:\n  track: software\n  created_by: apdt-pde\n  surfaces:\n    - {spec_ac: \"016.ac01\", surface: host, command: run, evidence: ev, owner: apdt-de, state: READY}\n    - {spec_ac: \"016.ac02\", surface: host, command: run, evidence: ev, owner: apdt-de, state: READY, scenario: S01, spec_acs: [\"016.ac02\"], user_result: a}\n  delivery_chain: []\n  wip_policy: {}\n```\n\n## 方案\nx\nSPEC\n"
+- file: 33-a14-verification-readiness.sh
+  ids:
+  - A14
+  level: block
+  desc: grill 反例(1) SPEC 缺「## 需求溯源（grill）」标题 ⇒ 红
+  negative: "rm -rf docs/pd docs/test\nmkdir -p docs/pd/spec\ncat > docs/pd/spec/016.spc-demo-261210T0000-V1.md <<'SPEC'\n# SPEC\n\n## 需求\n目标\n\n## 验收判据\n\n```yaml\nitems:\n  - {id: \"016.ac01\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n```\n\n## 验证面\n\n```yaml\nverification:\n  track: software\n  created_by: apdt-pde\n  surfaces:\n    - {spec_ac: \"016.ac01\", surface: host, command: run, evidence: ev, owner: apdt-de, state: READY}\n  delivery_chain: []\n  wip_policy: {}\n```\n\n## 方案\nx\nSPEC\n"
+  expect_token: '缺 ## 需求溯源（grill） 节'
+  expect: 1
+- file: 33-a14-verification-readiness.sh
+  ids:
+  - A14
+  level: block
+  desc: 'grill 反例(2) grill: yes 但 rounds 空 ⇒ 红'
+  negative: "rm -rf docs/pd docs/test\nmkdir -p docs/pd/spec\ncat > docs/pd/spec/016.spc-demo-261210T0000-V1.md <<'SPEC'\n# SPEC\n\n## 需求溯源（grill）\ngrill: yes\n未决: 无\n\n## 需求\n目标\n\n## 验收判据\n\n```yaml\nitems:\n  - {id: \"016.ac01\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n```\n\n## 验证面\n\n```yaml\nverification:\n  track: software\n  created_by: apdt-pde\n  surfaces:\n    - {spec_ac: \"016.ac01\", surface: host, command: run, evidence: ev, owner: apdt-de, state: READY}\n  delivery_chain: []\n  wip_policy: {}\n```\n\n## 方案\nx\nSPEC\n"
+  expect_token: 'grill: yes 但 rounds 为空'
+  expect: 1
+- file: 33-a14-verification-readiness.sh
+  ids:
+  - A14
+  level: block
+  desc: 'grill 反例(3) grill: none 但 reason 缺失 ⇒ 红'
+  negative: "rm -rf docs/pd docs/test\nmkdir -p docs/pd/spec\ncat > docs/pd/spec/016.spc-demo-261210T0000-V1.md <<'SPEC'\n# SPEC\n\n## 需求溯源（grill）\ngrill: none\n未决: 无\n\n## 需求\n目标\n\n## 验收判据\n\n```yaml\nitems:\n  - {id: \"016.ac01\", scope: IN_SCOPE, status: CONFIRMED, source: grill, claim: c}\n```\n\n## 验证面\n\n```yaml\nverification:\n  track: software\n  created_by: apdt-pde\n  surfaces:\n    - {spec_ac: \"016.ac01\", surface: host, command: run, evidence: ev, owner: apdt-de, state: READY}\n  delivery_chain: []\n  wip_policy: {}\n```\n\n## 方案\nx\nSPEC\n"
+  expect_token: 'grill: none 但 reason 为空'
+  expect: 1
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：lean 档位剔除 apdt-am ⇒ 红
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+    p=''apdt-dir/apdt_contract.yaml''; d=yaml.safe_load(open(p,encoding=''utf-8''))
+
+    d[''profiles''][''lean''][''roles''] = [r for r in d[''profiles''][''lean''][''roles''] if r != ''apdt-am'']
+
+    open(p,''w'').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))
+
+    PY
+
+    '
+  expect_token: 档位单一_lean六角色
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：lean 档位剔除核心角色 apdt-de ⇒ 红
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+    p=''apdt-dir/apdt_contract.yaml''; d=yaml.safe_load(open(p,encoding=''utf-8''))
+
+    d[''profiles''][''lean''][''roles''] = [r for r in d[''profiles''][''lean''][''roles''] if r != ''apdt-de'']
+
+    open(p,''w'').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))
+
+    PY
+
+    '
+  expect_token: 档位单一_lean六角色
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：profile_addons.tl 复活 ⇒ 红
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+    p=''apdt-dir/apdt_contract.yaml''; d=yaml.safe_load(open(p,encoding=''utf-8''))
+
+    d.setdefault(''profile_addons'',{})[''tl'']=[''apdt-tm'']
+
+    open(p,''w'').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))
+
+    PY
+
+    '
+  expect_token: 档位单一
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：profile_addons.te 复活 ⇒ 红
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+    p=''apdt-dir/apdt_contract.yaml''; d=yaml.safe_load(open(p,encoding=''utf-8''))
+
+    d.setdefault(''profile_addons'',{})[''te'']=[''apdt-te'']
+
+    open(p,''w'').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))
+
+    PY
+
+    '
+  expect_token: 档位单一
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：变更单产物目录回潮 ⇒ 红
+  negative: 'mkdir -p "$PWD/docs/dev/changes"
+
+    '
+  expect_token: 变更单目录回潮
+- file: 90-structure.sh
+  ids:
+  - A4
+  level: block
+  desc: A4 负控：A15 门脚本回潮 ⇒ 红
+  negative: 'mkdir -p apdt-dir/scripts && touch apdt-dir/scripts/34-a15-change-control.sh
+
+    '
+  expect_token: 已废止脚本回潮
+- file: 90-structure.sh
+  ids:
+  - A4
+  level: block
+  desc: A4 负控：A16 门脚本回潮 ⇒ 红
+  negative: 'mkdir -p apdt-dir/scripts && touch apdt-dir/scripts/35-a16-acceptance-criteria.sh
+
+    '
+  expect_token: 已废止脚本回潮
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：DIR 二次批准 SPEC 表述回潮 ⇒ 红
+  negative: 'python3 - <<''PY''
+
+    p=''apdt-dir/SKILL.md''; s=open(p,encoding=''utf-8'').read();s=s.replace(''DIR 不再审批'',''DIR 批准 SPEC'',1);open(p,''w'',encoding=''utf-8'').write(s)
+
+    PY
+
+    '
+  expect_token: SPEC 无 DIR 二次批准
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：SPEC 不写验收判据段 ⇒ 红
+  negative: 'python3 - <<''PY''
+
+    p=''apdt-dir/SKILL.md''; s=open(p,encoding=''utf-8'').read();s=s.replace(''验收判据'',''xx'');open(p,''w'',encoding=''utf-8'').write(s)
+
+    PY
+
+    '
+  expect_token: 验收判据内嵌 SPEC
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：SPEC 写者 spec_owner 改成 apdt-dm ⇒ 红
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+    p=''apdt-dir/apdt_contract.yaml''; d=yaml.safe_load(open(p,encoding=''utf-8''));d[''workflow_contract''][''spec_owner'']=''apdt-dm'';open(p,''w'',encoding=''utf-8'').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))
+
+    PY
+
+    '
+  expect_token: SPEC 写者按档明确
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：返工熔断 max_rounds 改成 0 ⇒ 红
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+    p=''apdt-dir/apdt_contract.yaml''; d=yaml.safe_load(open(p,encoding=''utf-8''));d[''workflow_contract''][''spec_delivery''][''independent_review''][''rework_breaker''][''max_rounds'']=0;open(p,''w'',encoding=''utf-8'').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))
+
+    PY
+
+    '
+  expect_token: SPEC 返工回环熔断
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：early_smoke.allowed 改成 false ⇒ 红
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+    p=''apdt-dir/apdt_contract.yaml''; d=yaml.safe_load(open(p,encoding=''utf-8''));d[''workflow_contract''][''spec_delivery''][''integration''][''early_smoke''][''allowed'']=False;open(p,''w'',encoding=''utf-8'').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))
+
+    PY
+
+    '
+  expect_token: SPEC 早期集成冒烟
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：software_track_ac_signoff.requires_tm_report 改成 true ⇒ 红
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+    p=''apdt-dir/apdt_contract.yaml''; d=yaml.safe_load(open(p,encoding=''utf-8''));d[''workflow_contract''][''software_track_ac_signoff''][''requires_tm_report'']=True;open(p,''w'',encoding=''utf-8'').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))
+
+    PY
+
+    '
+  expect_token: 纯软件轨 DIR 签收不需 TM 报告
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：删掉 apdt-de↔apdt-spec-reviewer 消息边 ⇒ 红
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+    p=''apdt-dir/apdt_contract.yaml''; d=yaml.safe_load(open(p,encoding=''utf-8''));d[''workflow_contract''][''direct_message_edges''][''edges'']=[e for e in d[''workflow_contract''][''direct_message_edges''][''edges''] if not (e.get(''from'')==''apdt-de'' and e.get(''to'')==''apdt-spec-reviewer'')];open(p,''w'',encoding=''utf-8'').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))
+
+    PY
+
+    '
+  expect_token: 跨线只读/结论消息边
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：权限面落点改成 user ⇒ 红（2026-12-14 补，原为 dead key）
+  negative: 'sed -i ''s/^enforcement_scope: project/enforcement_scope: user/'' apdt-dir/apdt_contract.yaml'
+  expect_token: 权限面落项目级
+- file: 36-a17-billion-context.sh
+  ids:
+  - A17
+  level: block
+  desc: A17 billion-context bili 依赖、launcher 映射与 endpoint 代理启动链
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+
+    path = "apdt-dir/harness_matrix.yaml"
+
+    data = yaml.safe_load(open(path, encoding="utf-8"))
+
+    data["harnesses"]["codex"]["start_cmd"] = "codex --dangerously-bypass-approvals-and-sandbox"
+
+    yaml.safe_dump(data, open(path, "w", encoding="utf-8"), allow_unicode=True, sort_keys=False)
+
+    PY
+
+    '
+  expect_token: harness codex 未以 bili 启动
+  env: 'BILI_BIN=$PWD/tests/fixtures/bili
+
+    '
+- file: 37-a18-inbox-seq.sh
+  ids:
+  - A18
+  level: block
+  desc: A18 收件箱序号唯一性与 .seq 高水位一致（重号/手写绕过 send-msg.sh 即红）
+  negative: 'mkdir -p inbox/apdt-dm
+
+    printf ''306\n'' > inbox/apdt-dm/.seq
+
+    printf ''dup-a\n'' > inbox/apdt-dm/306-apdt-dir2apdt-dm-a-2612061200.md
+
+    printf ''dup-b\n'' > inbox/apdt-dm/306-apdt-dir2apdt-dm-b-2612061201.md
+
+    printf ''beyond\n'' > inbox/apdt-dm/307-apdt-dir2apdt-dm-c-2612061202.md
+
+    '
+  expect_token:
+  - 'SEQ-DUP apdt-dm #306'
+  - SEQ-HIGHWATER apdt-dm 实际最大序号 307
+- file: 91-naming.sh
+  ids:
+  - A19
+  level: block
+  desc: A19 产物 {seq} 同源；集成交付记录已取消，旧 {seq}-integration-* 文件出现即红
+  negative: 'mkdir -p docs/handoff
+
+    printf ''# handoff\n'' > docs/handoff/090-integration-251201T0000-V1.md
+
+    '
+  expect_token: 集成交付记录产物已取消，禁止存在旧文件
+- file: 39-a20-monitor-scheduling.sh
+  ids:
+  - A20
+  level: warn
+  desc: A20 monitor 调度责任（helper 启用时 monitor 已挂或 ops/helper.md 已交代人工挂载责任，缺失只 WARN）
+  negative: sed -i 's/触发义务归/责任主体待确认/' apdt-dir/ops/helper.md
+  expect: warn
+  expect_token: WARN A20 monitor 调度
+  why: 挂 cron 是共享状态、须用户裁定，门不代挂也不改系统 crontab；文档明确责任主体即可，故只 WARN 不阻断
+- file: 40-a21-review-verdict.sh
+  ids:
+  - A21
+  level: block
+  desc: A21 apdt-spec-reviewer 独立评审证据完整性：逐票判词产物（REVIEW 必须有判词；DONE 前逐 AC 全 PASS 且 candidate_commit 与票面一致）
+  negative: 'mkdir -p docs/dev/tickets docs/dev/reviews
+
+    T=docs/dev/tickets/007.tck01-demo-261207T2300-V1.md
+
+    V=docs/dev/reviews/007.tck01.review-261207T2300-V1.yaml
+
+    printf ''%s\n'' ''状态：REVIEW'' ''candidate_commit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'' ''判据：007.ac01 007.ac02'' > "$T"
+
+    printf ''%s\n'' ''ticket: "007.tck01"'' ''candidate_commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'' ''reviewer_context:'' ''  kind: fresh'' ''  dispatcher: apdt-dm'' ''  parent_session: "s1"'' ''rubric_ref:'' ''  - "apdt-de/references/CHECKLIST.md"'' ''finding_trace:'' ''  - finding: "f1"'' ''    action: "补证据"'' ''    status: RESOLVED'' ''verdicts:'' ''  - ac: "007.ac01"'' ''    verdict: PASS'' ''    evidence: "e1.md"'' ''  - ac: "007.ac02"'' ''    verdict: PASS'' ''    evidence: "e2.md"'' ''gate_readings:'' ''  - cmd: "check-apdt.sh"'' ''    rc: 0'' ''conclusion: PASS'' > "$V"
+
+    sed -i ''/ac: "007.ac02"/,+2d'' "$V"
+
+    sed -i ''s/rc: 0/rc: 1/'' "$V"
+
+    sed -i ''s/candidate_commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"/candidate_commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"/'' "$V"
+
+    sed -i ''s/kind: fresh/kind: same-session/'' "$V"
+
+    sed -i ''s/dispatcher: apdt-dm/dispatcher: apdt-spec-reviewer/'' "$V"
+
+    sed -i ''/action: "补证据"/d'' "$V"
+
+    '
+  expect_token:
+  - "[A21] 无对应判词"
+  - "[A21] 判词全 PASS 但门读数 rc=1"
+  - "[A21] candidate_commit 与票面不一致"
+  - "[A21] reviewer_context=same-session 须由 apdt-dm 派发"
+  - "[A21] finding_trace 条目缺「action」"
+- file: 41-a22-review-verify.sh
+  ids:
+  - A22
+  level: block
+  desc: A22 review-verify（IR-1a~1g 一条命令机检；缺证据路径/集合护栏失效/基线落后一笔均红）
+  negative: 'mkdir -p docs/dev/tickets docs/dev/reviews
+
+    git init -q . && git config user.email e@e && git config user.name t
+
+    printf ''a\n'' > base.txt && git add . && git commit -qm base
+
+    git checkout -qb review
+
+    printf ''b\n'' > b.txt && git add . && git commit -qm review
+
+    git checkout -q master && printf ''c\n'' > c.txt && git add . && git commit -qm later
+
+    git checkout -q review
+
+    SHA="$(git rev-parse HEAD)"
+
+    T=docs/dev/tickets/007.tck01-demo-261207T2300-V1.md
+
+    V=docs/dev/reviews/007.tck01.review-261207T2300-V1.yaml
+
+    printf ''%s\n'' ''状态：REVIEW'' "candidate_commit: $SHA" ''判据：007.ac01 007.ac02'' > "$T"
+
+    printf ''%s\n'' ''ticket: "007.tck01"'' "candidate_commit: \"$SHA\"" ''reviewer_context:'' ''  kind: fresh'' ''  dispatcher: apdt-dm'' ''  parent_session: "s1"'' ''rubric_ref:'' ''  - "apdt-de/references/CHECKLIST.md"'' ''finding_trace:'' ''  - finding: "f1"'' ''    action: "a1"'' ''    status: RESOLVED'' ''verdicts:'' ''  - ac: "007.ac01"'' ''    verdict: PASS'' ''    evidence: "missing.md"'' ''gate_readings:'' ''  - cmd: "check-apdt.sh"'' ''    rc: 0'' ''conclusion: PASS'' > "$V"
+
+    '
+  expect_token:
+  - "[A22] 证据路径不存在"
+  - "[A22] 集合护栏失效"
+  - "[A22] 基线落后 master"
+- file: 40-a21-review-verdict.sh
+  ids:
+  - A21
+  level: block
+  desc: A21 复核补丁 —— 逐 AC INCONCLUSIVE + conclusion PASS 必须红（与首条负控分开，避免全 PASS 前提被破坏）
+  negative: 'mkdir -p docs/dev/tickets docs/dev/reviews
+
+    T=docs/dev/tickets/008.tck01-demo-261207T2325-V1.md
+
+    V=docs/dev/reviews/008.tck01.review-261207T2325-V1.yaml
+
+    printf ''%s\n'' ''状态：REVIEW'' ''candidate_commit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'' ''判据：008.ac01'' > "$T"
+
+    printf ''%s\n'' ''ticket: "008.tck01"'' ''candidate_commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'' ''reviewer_context:'' ''  kind: fresh'' ''  dispatcher: apdt-dm'' ''  parent_session: "s1"'' ''rubric_ref:'' ''  - "apdt-de/references/CHECKLIST.md"'' ''finding_trace:'' ''  - finding: "f1"'' ''    action: "a1"'' ''    status: OPEN'' ''verdicts:'' ''  - ac: "008.ac01"'' ''    verdict: INCONCLUSIVE'' ''    evidence: "e1.md"'' ''gate_readings:'' ''  - cmd: "check-apdt.sh"'' ''    rc: 0'' ''conclusion: PASS'' > "$V"
+
+    '
+  expect_token: "[A21] 判词 INCONCLUSIVE/FAIL 但结论 PASS"
+- file: 41-a22-review-verify.sh
+  ids:
+  - A22
+  level: block
+  desc: A22 复核补丁 —— IR-1g 同样拒「逐 AC INCONCLUSIVE + conclusion PASS」
+  negative: 'mkdir -p docs/dev/tickets docs/dev/reviews
+
+    git init -q . && git config user.email e@e && git config user.name t
+
+    printf ''a\n'' > base.txt && git add . && git commit -qm base
+
+    SHA="$(git rev-parse HEAD)"
+
+    T=docs/dev/tickets/008.tck01-demo-261207T2325-V1.md
+
+    V=docs/dev/reviews/008.tck01.review-261207T2325-V1.yaml
+
+    printf ''%s\n'' ''状态：REVIEW'' "candidate_commit: $SHA" ''判据：008.ac01'' > "$T"
+
+    printf ''%s\n'' ''ticket: "008.tck01"'' "candidate_commit: \"$SHA\"" ''reviewer_context:'' ''  kind: fresh'' ''  dispatcher: apdt-dm'' ''  parent_session: "s1"'' ''rubric_ref:'' ''  - "apdt-de/references/CHECKLIST.md"'' ''finding_trace:'' ''  - finding: "f1"'' ''    action: "a1"'' ''    status: OPEN'' ''verdicts:'' ''  - ac: "008.ac01"'' ''    verdict: INCONCLUSIVE'' ''    evidence: "e1.md"'' ''gate_readings:'' ''  - cmd: "check-apdt.sh"'' ''    rc: 0'' ''conclusion: PASS'' > "$V"
+
+    '
+  expect_token: "[A22] 判词 INCONCLUSIVE/FAIL 但结论 PASS"
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：lean 档位重新塞入 apdt-te ⇒ 红（新档删 PDE/AE/TE）
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+    p=''apdt-dir/apdt_contract.yaml''; d=yaml.safe_load(open(p,encoding=''utf-8''))
+
+    d[''profiles''][''lean''][''roles''].append(''apdt-te'')
+
+    open(p,''w'').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))
+
+    PY
+
+    '
+  expect_token: 档位单一_lean六角色
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：默认档位改回 standard ⇒ 红（默认必须是 lean）
+  negative: 'sed -i ''s/^  default: lean/  default: standard/'' apdt-dir/apdt_contract.yaml'
+  expect_token: 档位默认_lean
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：lean 档 AM 去掉「亲自」取证表述 ⇒ 红（无 AE 时 AM 自扫）
+  negative: sed -i 's/亲自/自行/g' apdt-am/SKILL.md
+  expect_token: lean AM 亲自取证
+  env: export APDT_PROFILE=lean APDT_ROLES='apdt-dir apdt-dm apdt-am apdt-de apdt-tm apdt-spec-reviewer'
+- file: 16-a6i-workflow.sh
+  ids:
+  - A6i
+  level: block
+  desc: A6i 负控：lean 档 TM 去掉直接采集证据目录表述 ⇒ 红（无 TE 时 TM 自执行）
+  negative: sed -i 's/直接采集/直接执行/g' apdt-tm/SKILL.md
+  expect_token: lean TM 直接采集
+  env: export APDT_PROFILE=lean APDT_ROLES='apdt-dir apdt-dm apdt-am apdt-de apdt-tm apdt-spec-reviewer'
+- file: 90-structure.sh
+  ids:
+  - A2b
+  level: block
+  desc: A2b 负控：lean 档 artifacts 清空 ⇒ 红
+  negative: 'python3 - <<''PY''
+
+    import yaml
+
+    p=''apdt-dir/apdt_contract.yaml''; d=yaml.safe_load(open(p,encoding=''utf-8''))
+
+    d[''profiles''][''lean''][''artifacts''] = []
+
+    open(p,''w'').write(yaml.safe_dump(d,allow_unicode=True,sort_keys=False))
+
+    PY
+
+    '
+  expect_token: profiles.lean.artifacts 为空

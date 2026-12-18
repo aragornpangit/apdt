@@ -1,0 +1,65 @@
+# 命名约定
+
+项目已有命名规范优先；新增件按本格式，历史件迁移须保留追溯。命名事实的机器可读副本是契约 `naming_contract`，两处不一致以契约为准。
+
+- 文件名用简短 slug，需求、规格、工单以稳定标识互引；消息序号不得重用；旧件用 `apdt-dir/scripts/migrate-naming.sh`（默认 dry-run，`--apply` 执行）迁移。
+- 时间戳统一 `{YYMMDD}T{HHMM}`（10 位，日期与时刻用 `T` 分隔，例 `251204T1649`）；`NN` 是产物身份，`V{N}` 是同一身份版本，作废号不回收。
+- **需求先行**：不管需求来自用户提交还是问题发现，DIR 先分配需求 `{seq}`（稳定标识，SPEC 名使用 `{seq}.spc-*`）；确认 AC 后由 DIR 用 `to-spec` 直接落 SPEC，SPEC、工单、判据、调研、证据都挂同一个 `{seq}`。
+
+## 产品文档（DIR）
+
+| 产物 | 形式 | 目录 |
+|---|---|---|
+| 验收标准（AC 前置） | `{seq}.acc-{slug}-{YYMMDD}T{HHMM}-V{N}.yaml` | `docs/pd/acceptance/` |
+| SPEC | `{seq}.spc-{slug}-{YYMMDD}T{HHMM}-V{N}.md` | `docs/pd/spec/` |
+| 测试计划（一份 YAML 两节：`readiness` 判定面 + `plan` 用例表） | `{seq}.tp{NN}-{slug}-{YYMMDD}T{HHMM}-V{N}.yaml` | `docs/test/plan/` |
+| 测试报告 | `{seq}.tr{NN}-{slug}-{YYMMDD}T{HHMM}.md` | `docs/test/report/` |
+
+- AC 与 SPEC 共用同一 `{seq}`（一个需求对应一个 SPEC；需求太大就拆成多条 `{seq}.ac{NN}`，不拆 SPEC）；DIR 记录用户批准的版本与时间，同时由 DIR 用 `to-spec` 落 SPEC 技术契约（单一写者，DIR 不二次审批）。
+- 验收判据 `{seq}.ac{NN}`：先在 acceptance_criteria 中交用户逐条确认，再写入 SPEC；在同一 `{seq}` 自增不重用。SPEC 判据逐条回指；SPEC 的 sha256 与 testplan 判定面必须双向一致，语义变化走 SPEC `-V{N+1}`。
+
+## 调研（AM）
+
+| 产物 | 形式 | 目录 |
+|---|---|---|
+| 调研报告（含 Proposal） | `{seq}.ana{NN}-{slug}-{YYMMDD}T{HHMM}-V{N}.md` | `docs/analysisDpt/` |
+
+- 调研维度是**需求级**（2026-12-04 用户裁定）：AM 针对 `{seq}.ac{NN}` 调研，`{seq}` 取自该 SPEC，`.ana{NN}` 在同一 `{seq}` 内自增；AM 亲自按渠道矩阵扫描留痕作为报告输入，不另建工单级调研目录。
+
+## 工单（DM）
+
+| 产物 | 形式 | 目录 |
+|---|---|---|
+| 工单 | `{seq}.tck{NN}-{slug}-{YYMMDD}T{HHMM}-V{N}.md` | `docs/dev/tickets/` |
+
+- `.tck{NN}` 只在同一 SPEC（同一 `{seq}`）内自增；`{seq}` 取自所属 SPEC（无独立 SPEC 的单票小改，沿用 DIR 指定的需求 `{seq}`）。
+- 历史工单/工单期调研命名（`{seq}.{NN}-ticket-…`、`spc{seq}.tck{NN}.ana{NN}-…`）仅作追溯，不再新建。
+
+## 交付颗粒（DM）
+
+交付粒度是 **SPEC**：同一 SPEC 下的全部 ticket 构成评审集合 `review_set`。评审开始后集合冻结；改变集合即视为新的交付状态。SPEC 是集成、全量测试、合流、push 与回滚的粒度，不是业务验收单元，不能新增或改写 `{seq}.ac{NN}`。
+
+- 每张 ticket 仍有独立的 `{seq}.tck{NN}`、`candidate_commit`、`review_commit`、`merge_commit`；同一 SPEC 共享一次 `push_remote` 目标，交付不另立记录件。
+- 一个 SPEC 只派一个 `apdt-spec-reviewer` session（初判 fresh context，未参与实现），session 内逐票独立 PASS/FAIL/INCONCLUSIVE。遇到非 PASS 保留原判词：DM 核环境/条件，`FAIL` 修复后优先复用原 session 重判（`same-session` + `reused_from` 另存判词），`INCONCLUSIVE` 补齐条件后续跑；原 session 已回收或上下文不可续时才派新 `apdt-spec-reviewer` session（仍须 fresh context）；任一票仍非 PASS 时该 SPEC 不得完成。
+- 证据、review verdict 是控制产物，不是工作颗粒；acceptance_criteria YAML 是 AC 容器。
+
+## 证据与续接
+
+- 证据：`{seq}.ev{NN}-{slug}-{YYMMDD}T{HHMM}`（目录或文件）。
+- TM 属 lean 六角色常驻 pane；lean 无 TE，TM 直接写 `docs/dev/evidence/` 并对 testplan 给 PASS/FAIL/INCONCLUSIVE；原始证据必须随 ticket 的 `evidence_commit` 入库。
+
+- 继承关系：AC 与 SPEC 共用 `{seq}`；ticket 与 ana 的 `{seq}` 都取自所属 SPEC。调研是需求级，ana 不携带父 ticket 号。本继承关系由 A19 门真扫产物文件名校验（断链即 FAIL）。
+
+## 保留字
+
+- 产物保留段以契约 `naming_contract.reserved` 为准：`ev` / `tck` / `ana` / `spc` / `tp` / `tr`。AC 标识段 `ac`、AC 容器段 `acc` 另用，不属于产物保留段；带字母的段永不作票号。`NN` 从 01 起、同空间自增、作废不回收。
+- 历史沿革：`tp` / `tc` / `tr` 曾随测试线 2026-11-26 移出而退役。2026-12-07 `apdt-tm` 升为常驻 pane 并接回测试线编排后，`tp` / `tr` 重新启用；`tc`（独立用例文件）同日再退役——用例表并入计划正文，计划是用例的唯一索引，不再一用例一文件。同日 `vrg` 也退役：readiness 并入 testplan 的第 1 节，不再有独立的验证就绪矩阵文件（`docs/dev/verification/` 一并退役），testplan 因此带 `-V{N}` 升版段——补用例时 V1→V2。角色名 2026-12-10 由旧长名改为短名 `apdt-tm`，旧名进契约 `naming.legacy_role_names`，安装器据此清理旧目录（不留别名、不留软链）。
+
+## 序号空间（两套，别混）
+
+| 空间 | 形式 | 谁分配 | 范围 |
+|---|---|---|---|
+| 需求序号 | `{seq}.ac{NN}`、`{seq}.acc`、`{seq}.spc`、`{seq}.tp{NN}`、`{seq}.tck{NN}`、`{seq}.ana{NN}`、`{seq}.ev{NN}` | 人工按本文件 | 全项目自增，跨目录同号即同一需求 |
+| 公告板序号 | `#000123` | `board-append.sh` | 全项目连续 |
+
+- 两者不得互相顶替：`#000123` 永远不是票号，`089.tck02` 永远不是板序号；板序号空洞或重号即缺陷，`board-verify.sh` 必须报 `SEQ-GAP` / `SEQ-DUP`。收件箱见 [`../ops/comms.md`](../ops/comms.md)，机检见 [`09-check.md`](09-check.md)。

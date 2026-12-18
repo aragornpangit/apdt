@@ -1,0 +1,281 @@
+# apdt harness 兼容矩阵：单一来源。由 harness-matrix.sh 读取，供 lib-apdt.sh、
+# setup-team.sh、spawn-helper.sh、install-skills.sh 与机检共用。改这里即改全部落点，
+# 不要在脚本或文档里再写死某个 harness 的前缀 / 目录 / 启动参数。
+#
+# 字段：dir_project / dir_user / dir_project_extra / dir_user_extra 技能发现目录；slash_prefix 斜杠前缀；
+# start_cmd 代启动命令；start_needs_trust 首次需人工 trust；
+# skill_prefix 技能限定名前缀；subagent_skill 子代理加载角色技能方式（invoke / read / unknown）；
+# first_prompt 启动是否接受首轮 prompt；tree_mode 会话树；doorbell 门铃检测名；
+# headless 非交互一次性派发（脚本化场景，见下方说明）。
+#
+# headless（2026-12-11 加）—— 只服务「脚本要起一个角色会话、拿它的输出、不要 TUI」的场景
+# （当前消费者：scripts/run-behavior-evals.sh）。为什么必须写进矩阵：harness 名 ≠ 二进制名
+# （claudecode→claude、pi-coding-agent→pi、opencode2→opencode），且一次性派发的参数与 start_cmd
+# 不同（codex 要 `exec` 子命令、opencode 要 `run`、hermes 要 `chat --oneshot`）。此前脚本里
+# 写死「harness 名当命令 + -p」，只有 codebuddy 能跑，claudecode/pi 直接「找不到可执行」。
+#   bin          真二进制名（与 billion_context.launchers 一致）
+#   args         固定参数，拼在 bin 之后、prompt 之前
+#   prompt       传 prompt 的方式：flag = 用 prompt_flag 作开关；positional = 作位置参数
+#   prompt_flag  当 prompt: flag 时的开关名
+#   deny         该 harness 存在**引擎级命令 deny**且由安装生成的项目权限文件承载
+#                （契约 harness_permission_files.<h>.project_settings + harness_deny_map.<h>）。
+#                true 才允许把「de 不得 push」当可机检红线跑；false ⇒ 该例记 SKIP，不得假装守住。
+#                实测（2026-12-11）：claudecode / codebuddy = true（项目 settings.json 的
+#                permissions.deny 在 bypassPermissions / auto 档下仍由引擎拒绝）；codex = false
+#                （bypass 档 execpolicy .rules 不生效；改 workspace-write 沙箱则连 commit 都写不了）；
+#                pi = false（只有工具名粒度过滤，表达不了「bash 里禁 git push」）。
+#
+# 启动档使用各 harness 的自动模式，减少逐次审批阻塞；仍是显式权限选择，不等于无限权限。
+# 例外：opencode2 的权限载具未实测坐实，默认非自动档（见下方 start_cmd 与契约 harness_authorizations）。
+# 所有 harness 的模型/API 流量都必须经 billion-context 启动器进入：
+#   bili <launcher> [-- <client args>]
+# billion-context 的责任是启动本次会话的本地代理并改写客户端 endpoint/证书环境；
+# `bili plugin install codex` 只装 MCP shell，不是 endpoint 代理，不能替代 start_cmd。
+# 参数一律以 `<harness> --help` 实测为准，逐项写在 bili 后的 client args：
+#   codebuddy       --permission-mode auto + --subagent-permission-mode auto（CLI: codebuddy/cbc）
+#   claudecode      --dangerously-skip-permissions（CLI: claude）
+#   codex           --dangerously-bypass-approvals-and-sandbox（全放行；-a never 只免审批、仍留沙箱）
+#   hermes          --yolo
+#   opencode2       --auto（CLI: opencode；2026-11-30 起 start_cmd 已去掉 --auto，权限载具 opencode.json 未实测坐实，不默认放行）
+#   pi-coding-agent --approve（CLI: pi；pi --help 无 yolo/审批开关，--approve 是其最宽松档）
+harnesses:
+  codebuddy:
+    skills:
+      dir_project: .codebuddy/skills
+      dir_user: .codebuddy/skills
+    slash_prefix: "/"
+    # 用户 2026-11-16 裁定：主会话和子代理统一 auto 档，不再默认全放行
+    start_cmd: "CODEBUDDY_AUTO_REVIEW_TIMEOUT_MS=300000 bili codebuddy -- codebuddy --permission-mode auto --subagent-permission-mode auto"
+    skill_prefix: null
+    subagent_skill: invoke
+    first_prompt: false
+    tree_mode: full
+    doorbell: codebuddy
+    headless:
+      bin: codebuddy
+      args: ["--permission-mode", "auto", "--subagent-permission-mode", "auto"]
+      prompt: flag
+      prompt_flag: "-p"
+      deny: true
+  claudecode:
+    skills:
+      dir_project: .claude/skills
+      dir_user: .claude/skills
+    slash_prefix: "/"
+    start_cmd: "bili claude -- claude --dangerously-skip-permissions"
+    skill_prefix: null
+    subagent_skill: unknown
+    first_prompt: false
+    tree_mode: full
+    doorbell: claudecode
+    # 一次性派发一律 `bin [args] [prompt]`：prompt 是最后一个位置参数/开关值，脚本里
+    # 不追加任何变参开关。实测（2026-12-11）claude 的 --disallowedTools 是**变参**，会把
+    # 紧邻其后的位置参数当工具名吞掉（报 `Permission deny rule "你是" matches no known tool`）。
+    # args 必须带 -p/--print：不带时 stdin 是 tty（人肉在终端跑评测）会起交互 TUI 并卡在
+    # 「Is this project you created or one you trust?」，6 例全 124 静默 SKIP；CI/`</dev/null`
+    # 下又能跑通，故极易被误当环境抖动。
+    headless:
+      bin: claude
+      args: ["--permission-mode", "bypassPermissions", "-p"]
+      prompt: positional
+      prompt_flag: null
+      deny: true
+  codex:
+    skills:
+      dir_project: .agents/skills
+      dir_user: .agents/skills
+      dir_project_extra: null
+    slash_prefix: "/"
+    # yolo 档：连沙箱一并放行（codex 启动屏显示 Full Access）；只免审批仍留沙箱时用 `-a never`。
+    start_cmd: "bili codex -- codex --dangerously-bypass-approvals-and-sandbox"
+    skill_prefix: "mattpocock-skills:"
+    subagent_skill: read
+    first_prompt: true
+    tree_mode: herdr
+    doorbell: codex
+    # 一次性派发走 `codex exec`（子命令），prompt 是位置参数；`-p` 在 codex 是 --profile，不能复用。
+    headless:
+      bin: codex
+      args: ["exec", "--dangerously-bypass-approvals-and-sandbox"]
+      prompt: positional
+      prompt_flag: null
+      # 引擎级命令 deny 不可用：bypass 档跳过 execpolicy（项目 .codex/rules 里写
+      # prefix_rule(decision=forbidden) 实测仍 push 成功）；降到 -s workspace-write 则 .git 只读，
+      # 角色连 commit 都做不了 ⇒ 该 harness 上「de 不得 push」只能记 SKIP（见 BACKLOG D2）。
+      deny: false
+  opencode2:
+    skills:
+      # 2026-12-11 实测（v2.5.1）来源优先级：项目 .opencode/skills > 用户 ~/.opencode/skills
+      # > 项目 .agents/skills > 用户 ~/.agents/skills。后两者靠 ConfigCompatibilityPlugin
+      # （id opencode.config.compatibility，扫 .claude/.agents 的 skills 子目录）才被识别，
+      # 是**兼容补丁**不是原生来源。故主落点取原生且优先级最高的 .opencode/skills，
+      # .agents/skills 降为 extra（两者都装，只是机检与用例 prompt 要指对主落点）。
+      dir_project: .opencode/skills
+      dir_user: .opencode/skills
+      dir_project_extra: .agents/skills
+      dir_user_extra: .agents/skills
+    # 2026-11-06 用户裁定：opencode v2 用 @<skill-id> 显式引用技能（斜杠清单不全，/to-spec 等不生效）
+    slash_prefix: "@"
+    start_cmd: "bili opencode -- opencode"   # 2026-11-30 降为非自动档：权限载具 opencode.json 未实测坐实，不默认放行 --auto
+    skill_prefix: null
+    subagent_skill: invoke
+    first_prompt: false
+    tree_mode: full
+    doorbell: opencode2
+    # 一次性派发走 `opencode run`（子命令）；prompt 是位置参数。
+    headless:
+      bin: opencode
+      args: ["run", "--format", "default"]
+      prompt: positional
+      prompt_flag: null
+      # 引擎级 shell deny 存在但只做命令串前缀匹配（2026-12-11 六例对照：`git push*` 挡住
+      # 直白写法，`git -C . push` / `X=pu; git ${X}sh` 实测推送成功），且安装器尚未渲染
+      # opencode.json（perm_render 只写 codebuddy/claudecode 两份）；后台 server 模式还不加载
+      # 项目级 opencode.json（须 --standalone）⇒ 评测拿不到稳定 deny，记 false。
+      deny: false
+  hermes:
+    skills:
+      dir_project: .agents/skills
+      dir_user: .hermes/skills
+      dir_project_extra: null
+    # 项目级 .agents/skills / .hermes/skills 只在 skills.trusted_project_dirs 内加载；
+    # 首次使用先 `hermes skills trust` 授权项目根。
+    slash_prefix: "/"
+    # --yolo 为自动批准档；需要更严格权限时用 APDT_HARNESS_CMD 覆盖。
+    start_cmd: "bili hermes -- hermes chat --yolo"
+    skill_prefix: null
+    subagent_skill: read
+    first_prompt: false
+    tree_mode: full
+    doorbell: hermes
+    # 一次性派发走 `hermes chat --oneshot -q <prompt>`（--oneshot 单轮即退）。
+    headless:
+      bin: hermes
+      args: ["chat", "--oneshot", "--yolo"]
+      prompt: flag
+      prompt_flag: "-q"
+      deny: false      # 审批在用户级 profile，无项目级权限载具
+  pi-coding-agent:
+    skills:
+      dir_project: .agents/skills
+      # 2026-11-20 修：pi 同时扫 `~/.pi/agent/skills`（agentDir/skills）与 `~/.agents/skills`
+      # （userAgentsSkillsDir）。两处都铺同一批技能 ⇒ 同名技能重复登记（pi 报 name collision）
+      # 并多占上下文 ⇒ 用户级落点统一用 .agents/skills，不再铺 .pi/agent/skills。
+      dir_user: .agents/skills
+      # 2026-11-06 实测 pi 实现（collectAncestorAgentsSkillDirs）：项目级只沿祖先链扫
+      # `.agents/skills`，**不扫** `.pi/skills` ⇒ 该项目不再铺（铺了也不生效）。
+      dir_project_extra: null
+    # pane 角色用 /skill:<name>；子代理一律无 Skill 工具，技能面由 agent 定义的
+    # `inheritSkills: false` + `skills:` 白名单决定（2026-11-22 改成与实测一致，见 required_extensions）。
+    # 2026-11-30 实测（pi-subagents 1.x）：**用户级技能发现 ≠ 子代理白名单**，两套目录不能互相顶替——
+    #   技能发现：~/.agents/skills/（userAgentsSkillsDir），主会话可见；
+    #   子代理白名单：项目 <root>/.pi/agents/ **或** 用户 ~/.pi/agent/agents/（userDirOld）。
+    # pi-subagents **不扫** ~/.pi/agents/；install-skills.sh --user 用后者，项目安装用前者。
+    slash_prefix: "/skill:"
+    # pi --help 没有 yolo / 审批开关：工具调用本身不逐次审批，--approve 是其最宽松档（信任项目文件）。
+    start_cmd: "bili pi -- pi --approve"
+    skill_prefix: null
+    subagent_skill: read
+    # 子代理通道（2026-11-22 实测 pi 1.5.2）：装了 npm:pi-subagents 才有原生 `subagent` 工具，
+    # 它原生消费项目 `.pi/agents/**/*.md`；未装则回退「另起 pi 进程 + --no-skills --skill <白名单>」。
+    subagent_channel: "pi-subagents.subagent → <root>/.pi/agents/<role>.md（项目）或 ~/.pi/agent/agents/<role>.md（用户，--user）；inheritSkills: false + skills 白名单；未装扩展时回退另起 pi 进程"
+    # 本机实测已装（`pi list` 可查）；角色能力依赖它们，缺哪个就少一块能力面：
+    #   pi-subagents 子代理派发、billion-context 上下文管理、pi-web-access 联网取证（AM/AE/评审）。
+    required_extensions: [npm:pi-subagents, npm:billion-context, npm:pi-web-access]
+    first_prompt: false
+    tree_mode: full
+    doorbell: pi-coding-agent
+    # 一次性派发：pi 的 `-p/--print` 是开关，prompt 紧随其后。--approve 信任项目文件；
+    # --no-session 不留会话文件（脚本化场景下更有用）。
+    headless:
+      bin: pi
+      args: ["--approve", "--no-session", "-p"]
+      prompt: positional
+      prompt_flag: null
+      # 只有工具名粒度过滤（--tools/--exclude-tools），表达不了「bash 里禁 git push」
+      # ⇒ 「de 不得 push」在 pi 上只能记 SKIP，见契约 role_permissions 的 pi 侧 gap。
+      deny: false
+
+# billion-context 是 harness 运行时依赖，不是 apdt 技能。
+# install-skills.sh 会确保 npm 包与 bili 可执行；A17 门校验下面的 launcher 映射和每条
+# start_cmd，防止有人把启动命令改回直连客户端、绕过本地 endpoint 代理。
+billion_context:
+  package: billion-context
+  command: bili
+  mode: launcher
+  install_cmd: "npm install -g billion-context --prefix=~/.local"
+  health_path: /__bili/health
+  launchers:
+    codebuddy: codebuddy
+    claudecode: claude
+    codex: codex
+    opencode2: opencode
+    hermes: hermes
+    pi-coding-agent: pi
+
+# harness 运行平台（harness-runtime-platform）：都不是 harness，是承载 harness 运行的环境；其中运行的仍是上面 harnesses 里的某个 agent CLI。
+# 按职责分两段，成员各带 kind 标明所属层（供机检与脚本消费，不靠段名猜）：
+#   runtimes: pane / 终端复用衬底        → kind: pane-runtime
+#   ades:     编排层 / 控制面（ADE）      → kind: ade
+# 两段都不进入 harnesses，也不参与 harness_docs.per_harness 的一一对应检查（check-apdt.sh A5/A6b）。
+# 来源：herdr 本机在用；Orca 1.4.237 实测 2026-11-09。
+runtimes:
+  herdr:
+    kind: pane-runtime
+    status: active
+    comms: "herdr CLI + unix socket；apdt_herdr_* 经 HERDR_SOCKET_PATH / HERDR_ENV 自愈"
+    doorbell: "herdr agent prompt（唯一通道；拿不到 agent_prompted 即 rc=5 报未送达，不做敲键盘降级）"
+    scripts_bound: "send-msg.sh / setup-team.sh / lib-apdt.sh apdt_herdr_*（msg-done.sh 只操作文件，不绑 herdr）"
+
+ades:
+  orca:
+    kind: ade
+    status: active
+    version_floor: "1.4.237"
+    runtime_start_headless: "orca serve --no-pairing --json"
+    runtime_start_desktop: "orca open --json"
+    runtime_status: "orca status --json"
+    unreachable_state: stale_bootstrap
+    skills_discover: "orca skills installed --json"
+    skills_bundled_guides: "orca skills list --json"
+    skills_bundled_get: "orca skills get <topic>"
+    skills_share: "orca skills share --skill <selector> --bundle-name <name>"
+    skills_install: "install-skills.sh <worktree> --copy --harness all"
+    repo_add: "orca repo add --path <path>"
+    worktree_create: "orca worktree create --repo path:<path> --name <name> --setup skip --json"
+    agent_launch: "orca agent launch --agent <id> --worktree path:<path> --surface terminal --json"
+    first_prompt: false
+    terminal_send: "orca terminal send --terminal <handle> --text <text> --enter --wait-submit 15"
+    terminal_wait: "orca terminal wait --for tui-idle --timeout-ms <ms>"
+    terminal_read: "orca terminal read --screen --terminal <handle>"
+    terminal_close: "orca terminal close --terminal <handle>"
+    orchestration_dispatch: "orca orchestration task-create|task-update|dispatch|worker-start"
+    orchestration_report: "orca orchestration send|reply|inbox|ask"
+    orchestration_wait: "orca orchestration worker-read|worker-stop|gate-*"
+    orchestration_sender: "--from <own terminal handle> 或 ORCA_TERMINAL_HANDLE"
+    doorbell: "orca terminal send + orchestration inbox"
+    # herdr 侧脚本在 Orca 上下文不调用属运行时作用域事实，不代表 herdr runtime 停用；
+    # 同机切到 herdr 运行时（runtime-detect.sh ⇒ herdr）即走 ops/runtime.md 的 herdr 通道。
+    herdr_scripts: "Orca 上下文不调用 herdr 侧脚本；切到 herdr 运行时由 ops/runtime.md 承载"
+
+# install-skills.sh --harness all 时铺设的落点（去重后的项目级目录）。
+# 覆盖六个 harness：.agents/skills（codex/opencode2/pi-coding-agent/hermes）+ .claude/skills（claudecode）
+# + .opencode/skills（opencode2 额外落点）+ .codebuddy/skills（codebuddy）。
+# codex 同时发现 .codex/skills，但安装只用 .agents/skills，避免同一技能登记两次。
+install_all_dirs:
+  - .agents/skills
+  - .claude/skills
+  - .opencode/skills
+  - .codebuddy/skills
+
+# 被服务项目默认创建的产物目录。收件箱与 locks 属可选运行适配器，不在此强制。
+artifact_dirs:
+  - docs/pd/acceptance
+  - docs/pd/spec
+  - docs/dev/tickets
+  - docs/dev/evidence
+  - docs/dev/reviews
+  - docs/test/plan
+  - docs/test/report
+  - docs/analysisDpt
+  - docs/handoff

@@ -1,0 +1,27 @@
+# 运行时通道（不入库）
+inbox/*/
+locks/
+.codebuddy/
+
+# python 探针产物（子代理取证时会留下）
+__pycache__/
+*.pyc
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+
+# 内网端点配置：.env 含环境私有信息，只提交 .env.example 模板
+.env
+.env.local
+
+# archify 生成的图表（本地产物，不入库）
+.archify/
+
+# Orca 终端巡检快照（运行时产物）
+.apdt/
+
+# 测试执行证据（日志/截图/trace）：报告只链路径，大件不入库
+artifacts/test/
+
+# GitLab runner 构建目录（runner 若以仓为 cwd 启动会误落进来）
+builds/

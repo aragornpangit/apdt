@@ -1,0 +1,145 @@
+# apdt 技能库 CI —— 把「契约与磁盘不许漂移」变成硬门禁。
+#
+# 为什么需要（2026-11-17）：本仓的质量体系是 check-apdt.sh + tests/test_apdt.py，
+# 但此前没有任何 CI 强制它们跑过 —— 契约与磁盘漂移（新脚本未登记）就是这样直接进了 master，
+# 导致仓库自检 exit=1、16 个回归测试里 7 个失败。
+#
+# 八条门禁：
+#   check        —— 结构与行为自检（契约 / 矩阵 / 脚本分层 / 链接 / 流程口径）
+#   negative     —— 每道门注入一条违规必须变红（无负控的门视为未实现）
+#   test         —— 快速回归测试（契约、文档与纯逻辑）
+#   test-slow    —— 慢集成回归（安装、worktree、Orca 与评测留档）
+#   shell-syntax —— 全部 shell 脚本 bash -n 语法门（`git ls-files '*.sh'`）
+#   shell-tests  —— tests/test_*.sh 自证套件（每个套件独立跑、失败即整体失败）
+#   thirdparty   —— 第三方适配器落点自检（只读、不联网）
+#   evals        —— 能力评测第 1 层（带标签语料的漏报/误报率）
+# 注：以上计数为撰写时快照，以 `git ls-files '*.sh' | wc -l`、`ls tests/test_*.sh | wc -l`、
+# `ls apdt-dir/checks/[0-9]*.sh | wc -l` 实测为准。
+#
+# 与 pre-commit hook 的分工：pre-commit 拦「误提交内网地址 / 凭证」，只查暂存内容；
+# CI 跑全量自检与测试，两道门互补。
+#
+# 执行环境（2026-11-19 起）：本 GitLab 实例没有 docker runner，CI 由本机注册的
+# project runner（description=apdt-shell-local，executor=shell）执行。shell executor
+# 会忽略 image:，且构建用户没有 root，所以这里不做 apt-get；只在前置检查里确认
+# git / python3 / PyYAML（清单在 apdt-dir/requirements.txt）可用，缺了就装到 --user。
+# 若将来换成 docker runner，把 default.image 与 apt-get 那行加回来即可。
+
+stages:
+  - verify
+
+variables:
+  # 静态门和安装测试用仓库内伪 bili 验证启动契约；真实端点代理由运行时 bili 提供。
+  BILI_BIN: "$CI_PROJECT_DIR/tests/fixtures/bili"
+
+default:
+  interruptible: true
+  before_script:
+    - command -v git >/dev/null || { echo "CI 缺 git"; exit 1; }
+    - command -v python3 >/dev/null || { echo "CI 缺 python3"; exit 1; }
+    - python3 -c 'import yaml, pytest' 2>/dev/null && python3 -m pip show types-PyYAML >/dev/null 2>&1 \
+        || python3 -m pip install --user --quiet -r apdt-dir/requirements.txt
+  timeout: 20m
+
+# 门禁分层（2026-12-03 审计提速）：本实例只有一台 shell runner，8 个 job 串行排队
+# （实测 pipeline 258：运行 22.9min、排队 61.7min、墙钟 84.6min）。把「慢且不随单票改动
+# 变化」的套件从 MR 必跑里挪到 master/tag：MR 只跑 5 个快门，master 合流与发布仍跑全部
+# 8 个门，防护强度不降。
+#   MR 必跑：check / negative / test / shell-syntax / thirdparty
+#   master/tag 追加：test-slow / shell-tests / evals
+# 注：tag 流水线原本只跑 check/negative，这里补上全部门，保证发布态与 master 同口径。
+.fast_rules: &fast_rules
+  - if: $CI_COMMIT_BRANCH
+  - if: $CI_COMMIT_TAG
+  - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+.full_rules: &full_rules
+  - if: $CI_COMMIT_BRANCH
+  - if: $CI_COMMIT_TAG
+
+# 结构自检：必须 ALL_PASS（退出码 0）。失败即合并被挡。
+check:
+  stage: verify
+  script:
+    - bash apdt-dir/scripts/check-apdt.sh --verbose .
+    - bash apdt-dir/scripts/check-closure.sh --verbose .
+    # 审计 P0 回归（<1s）：MR 必跑。这两条「零证据也得绿」的通道不能等合流后才发现。
+    - bash tests/test_audit_p0.sh
+    # 发布卫生：打了 vX.Y.Z tag 时，tag 必须与契约版本一致（下游靠 tag pin 版本）
+    - |
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        want="${CI_COMMIT_TAG#v}"
+        grep -qE "^version: ${want}$" apdt-dir/apdt_contract.yaml \
+          || { echo "tag $CI_COMMIT_TAG 与契约版本不一致（期望 $want）"; exit 1; }
+        echo "tag $CI_COMMIT_TAG 与契约版本一致"
+      fi
+  rules: *fast_rules
+  timeout: 20m
+
+# 负控：registry 里每道门都带一段「制造违规」的样本，跑完该门必须变红。
+# 为什么必须进 CI（2026-11-22 修）：此前只跑 check/test，负控从未被执行 ——
+# A1 的样本把版本写死在 7.0.3，契约升到 7.0.5 后 sed 变成空操作，门照样全绿而无人发现。
+# pending 也算失败（2026-11-25 起）：契约口径是「无负控的 check 视为未实现」，未实现不该算绿。
+# 过渡窗口要临时放行，在 script 前加 APDT_ALLOW_PENDING=1 并在 CHANGELOG 写明截止版本。
+negative:
+  stage: verify
+  script:
+    - bash apdt-dir/checks/run-negative.sh
+  rules: *fast_rules
+  timeout: 20m
+
+# 快速回归：默认在 MR 中执行；慢集成面转到 test-slow。
+test:
+  stage: verify
+  script:
+    - python3 tests/run_suite.py --fast
+  rules: *fast_rules
+  timeout: 20m
+
+# 慢集成回归：安装、worktree、Orca 等真实文件系统与进程接线。
+test-slow:
+  stage: verify
+  script:
+    - python3 tests/run_suite.py --slow
+  rules: *full_rules
+  timeout: 30m
+
+# shell 语法门：全部 shell 脚本此前没有任何 job 做过语法检查；坏语法只会在跑到时炸。
+shell-syntax:
+  stage: verify
+  script:
+    - for f in $(git ls-files '*.sh'); do bash -n "$f" || { echo "语法错误：$f"; exit 1; }; done
+    - echo "shell 语法全通过（$(git ls-files '*.sh' | wc -l) 个脚本）"
+  rules: *fast_rules
+  timeout: 20m
+
+thirdparty:
+  stage: verify
+  timeout: 20m
+  script:
+    # 第三方适配器的落点自检（只读、不联网）：契约 names/explicit-only 与真实落点必须一致。
+    # 为什么进 CI：2026-11-23 实测——role_skills 声明了 handoff 但解锁副本/落点全无，
+    # check-apdt 仍 ALL_PASS（A6e 只 WARN、A6f 只查文本），只有这条脚本能抓到。
+    - bash scripts/install-third-party-skills.sh --check || { echo "第三方落点自检失败：见上（缺解锁副本 / 源技能缺失）"; exit 1; }
+
+# 自证套件：tests/test_*.sh 是各脚本的负控+正控自证，此前无人调用（红着也能进 master）。
+# 每个套件独立跑、失败即整体失败，并在日志里保留套件名。
+shell-tests:
+  stage: verify
+  script:
+    - failed=""
+    - for f in tests/test_*.sh; do
+        echo "===== $f";
+        bash "$f" || { echo "自证失败：$f"; failed="$failed $f"; };
+      done
+    - test -z "$failed" || { echo "失败套件：$failed"; exit 1; }
+  rules: *full_rules
+  timeout: 20m
+
+# 能力评测第 1 层：带标签语料 + 产物门漏报/误报率（12 例左右，约 1–3 分钟）。
+# 第 2 层（真实任务 + 人/模型评分）不在 CI 内，见 evals/README.md。
+evals:
+  stage: verify
+  script:
+    - bash scripts/run-capability-evals.sh
+  rules: *full_rules
+  timeout: 20m

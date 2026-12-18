@@ -1,0 +1,443 @@
+#!/usr/bin/env bash
+# A14 验证就绪矩阵（Verification Readiness Gate）。
+#
+# 门读真实产物 docs/test/plan/{seq}.tp{NN}-*.yaml，一个文件两节（2026-12-07 用户裁定：
+# readiness 并入 testplan，TM 产物从 3 件降 2 件）：
+#   第 1 节 readiness（本门主校验）：SPEC AC 与确认 AC 双向一致，且每个 AC 都有
+#     一条判定面、没有 MISSING；software 轨要求 AC 判定面、纵向交付链、WIP
+#     齐全；device 轨额外要求目标设备矩阵。采集顺序（含 ABBA）属策略，见 apdt-dir/policy.md，
+#     不作为 yaml 必填键。DE 派工前定稿（TM 设计，DIR 不再审批）。
+#   第 2 节 plan（用例表，开发线全 DONE 后补写，V1→V2 升版）：cases 有元素就逐条校验
+#     必填键；且 cases 非空时 readiness 节不得为空——补用例不许抹掉已批准的判定面。
+#   - 无 testplan 时 SKIP；有 plan 但 READY/BLOCKED 不自洽时 FAIL。
+# 边界：A14 在首张 DE 派工前判就绪，硬查 SPEC sha256 与 testplan 判定面一致；
+#       不再要求「首张 DE 开工后 AC 冻结」，review_set 评审开始后冻结是另一概念。
+set -u
+. "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/_lib.sh"
+
+SCHEMA="$REPO/apdt-dir/artifacts/test-plan.schema.yaml"
+[ -f "$SCHEMA" ] || { bad "A14 缺 test-plan schema：$SCHEMA"; exit 3; }
+
+shopt -s nullglob
+specs=("$ROOT"/docs/pd/spec/*.spc-*.md)
+files=("$ROOT"/docs/test/plan/*.tp*.yaml)
+shopt -u nullglob
+
+# ---- B2a：软件轨验证面唯一来源 = SPEC 的 ## 验证面 yaml 块 -----------------
+# device 轨仍要求 testplan；software 轨不再需要 testplan 文件。
+SPEC_CHECK="$(python3 - "$CONTRACT_YAML" "$SCHEMA" "$ROOT" "${specs[@]}" <<'PYSPEC'
+import os, re, sys, yaml
+contract_path, schema_path, root, *spec_paths = sys.argv[1:]
+contract = yaml.safe_load(open(contract_path, encoding='utf-8')) or {}
+schema = yaml.safe_load(open(schema_path, encoding='utf-8')) or {}
+sreq = schema.get('readiness_required') or []
+creq = schema.get('surface_required') or []
+policy = contract.get('verification_readiness') or {}
+placeholders = {'', '-', 'TBD', '待填', 'N/A', 'n/a'}
+def valid(v): return isinstance(v, list) and bool(v) or (not isinstance(v, list) and str(v or '').strip() not in placeholders)
+fail = 0
+first_track = ''
+def bad(m):
+    global fail
+    print('FAIL\t' + m); fail = 1
+for sp in spec_paths:
+    name = os.path.basename(sp)
+    m = re.match(r'^([0-9]+)\.spc-', name)
+    if not m: continue
+    seq = m.group(1)
+    body = open(sp, encoding='utf-8', errors='replace').read()
+    for h in ('## 需求', '## 验证面', '## 需求溯源（grill）'):
+        if not re.search(r'^' + re.escape(h) + r'\s*$', body, re.M):
+            bad(f'{name} 缺 {h} 节')
+    # grill 溯源专节（B7 commit ①）：yes ⇒ rounds≥1 且每轮 问/用户裁定 非空；
+    # none ⇒ reason 非空；未决行必须存在。只锁结构与非空，不锁中文句子。
+    gm = re.search(r'^## 需求溯源（grill）\s*$\n([\s\S]*?)(?=^##\s|\Z)', body, re.M)
+    if gm:
+        sec = gm.group(1)
+        gv = re.search(r'^grill:\s*(yes|none)\s*(?:#.*)?$', sec, re.M)
+        if not gv:
+            bad(f'{name} grill 溯源 grill 字段必须是 yes|none')
+        else:
+            mode = gv.group(1)
+            if not re.search(r'^未决:\s*\S', sec, re.M):
+                bad(f'{name} grill 溯源缺未决行')
+            if mode == 'yes':
+                rm = re.search(r'^rounds:\s*$\n((?:[ \t]+.*\n?)*)', sec, re.M)
+                rows = []
+                if rm:
+                    for chunk in re.split(r'\n(?=[ \t]*-[ \t])', rm.group(1)):
+                        rows.append(chunk)
+                rows = [r for r in rows if re.search(r'^\s*-\s*问:', r, re.M)]
+                if not rows:
+                    bad(f'{name} grill: yes 但 rounds 为空')
+                for i, r in enumerate(rows, 1):
+                    for key in ('问', '用户裁定'):
+                        kv = re.search(r'^\s*(?:-[ \t]*)?' + key + r':\s*(.*?)\s*$', r, re.M)
+                        val = kv.group(1) if kv else ''
+                        if not val or val.startswith('<') or val in placeholders:
+                            bad(f'{name} grill rounds[{i}] {key} 为空')
+            else:
+                reason = re.search(r'^reason:\s*(.*?)\s*$', sec, re.M)
+                val = reason.group(1) if reason else ''
+                if not val or val.startswith('<') or val in placeholders:
+                    bad(f'{name} grill: none 但 reason 为空')
+    fm = re.search(r'^```yaml\s*$\s*verification\s*:([\s\S]*?)^```\s*$', body, re.M)
+    if not fm:
+        bad(f'{name} 缺 verification yaml 围栏块'); continue
+    try:
+        v = yaml.safe_load('verification:' + fm.group(1)) or {}
+        v = v.get('verification') or {}
+    except Exception as exc:
+        bad(f'{name} verification 块 YAML 无法解析：{exc}'); continue
+    if not isinstance(v, dict):
+        bad(f'{name} verification 块必须是 mapping'); continue
+    vtrack = str(v.get('track') or '').strip()
+    if not first_track and vtrack:
+        first_track = vtrack
+    if vtrack not in ('software', 'device'):
+        bad(f'{name} verification.track 必填且须 software|device：{vtrack!r}')
+    # spec/spec_sha256 不再要求（自己引用自己无意义）
+    miss = [k for k in sreq if k not in ('spec', 'spec_sha256') and k not in v]
+    if miss:
+        bad(f'{name} verification 缺字段：' + ','.join(miss))
+    # 验收判据在 SPEC 正文 `## 验收判据` 的 yaml 围栏块里；A16/外部 acc 件已删（工单 04）。
+    cm = re.search(r'^## 验收判据\s*$\n```yaml\s*$\n([\s\S]*?)^```\s*$', body, re.M)
+    if not cm:
+        bad(f'{name} 缺 ## 验收判据 yaml 围栏块')
+    else:
+        try: acdoc = yaml.safe_load(cm.group(1)) or {}
+        except Exception as exc:
+            acdoc = {}; bad(f'{name} 验收判据 YAML 无法解析：{exc}')
+        if not isinstance(acdoc, dict):
+            acdoc = {}; bad(f'{name} 验收判据必须是 mapping')
+        items = acdoc.get('items') or []
+        if not isinstance(items, list): items = []
+        confirmed = {str(i.get('id')) for i in items if isinstance(i, dict)
+                     and str(i.get('scope') or '') != 'OUT_OF_SCOPE'
+                     and str(i.get('status') or 'CONFIRMED') == 'CONFIRMED'}
+        if not confirmed:
+            bad(f'{name} 验收判据无有效判据项')
+        surfaces = v.get('surfaces') or []
+        if not isinstance(surfaces, list): surfaces = []
+        seen = set()
+        for i, row in enumerate(surfaces, 1):
+            if not isinstance(row, dict):
+                bad(f'{name} verification.surfaces[{i}] 必须是 mapping'); continue
+            mk = [k for k in creq if not valid(row.get(k))]
+            if mk:
+                bad(f'{name} verification.surfaces[{i}] 缺：' + ','.join(mk))
+            sc = str(row.get('spec_ac') or ''); seen.add(sc)
+            if sc not in confirmed:
+                bad(f'{name} verification.surfaces[{i}] 引用了未定义的判据：{sc}')
+            if str(row.get('state') or '') in set(policy.get('blocking_surface_states') or ['MISSING']):
+                bad(f'{name} verification.surfaces[{i}] state 仍缺失：{sc}')
+        for ac in sorted(confirmed - seen):
+            bad(f'{name} verification 漏已确认判据判定面：{ac}')
+print('TRACK=' + first_track)
+print('SPEC_VERIFY_DONE' if fail == 0 else 'SPEC_VERIFY_FAIL')
+sys.exit(fail)
+PYSPEC
+)"
+# 2026-12-16 再瘦身：track 由 PYSPEC 一并带出（原先 bash 再 sed 重扫一遍 SPEC yaml 块）。
+echo "$SPEC_CHECK" | grep -v -E '^(SPEC_VERIFY_DONE|TRACK=)' | sed 's/^FAIL\t/FAIL A14 /' >&2
+SPEC_RC=0; echo "$SPEC_CHECK" | grep -q '^SPEC_VERIFY_FAIL$' && SPEC_RC=1
+SPEC_TRACK="$(printf '%s\n' "$SPEC_CHECK" | sed -n 's/^TRACK=//p' | head -1)"
+if [ "$SPEC_RC" = 1 ]; then
+  bad "A14 SPEC verification 校验失败（见上）"
+  exit 1
+fi
+# D1：device 轨仍要求 testplan 存在；只有 software 轨允许无 testplan。
+if [ "${#files[@]}" = 0 ] && [ "$SPEC_RC" = 0 ]; then
+  if [ "$SPEC_TRACK" = "device" ]; then
+    bad "A14 device 轨缺 testplan 产物（docs/test/plan/*.tp*.yaml）"
+    exit 1
+  fi
+  ok "A14 验证就绪矩阵：软件轨 SPEC verification 通过；无 testplan，SKIP"
+  exit 0
+fi
+
+python3 - "$CONTRACT_YAML" "$SCHEMA" "${files[@]}" <<'PY'
+import glob
+import hashlib
+import os
+import re
+import sys
+import yaml
+
+contract_path, schema_path, *paths = sys.argv[1:]
+contract = yaml.safe_load(open(contract_path, encoding="utf-8")) or {}
+schema = yaml.safe_load(open(schema_path, encoding="utf-8")) or {}
+policy = contract.get("verification_readiness") or {}
+required = schema.get("required") or []
+readiness_required = schema.get("readiness_required") or []
+plan_required = schema.get("plan_required") or []
+case_required = schema.get("case_required") or []
+track_required = schema.get("track_required") or {}
+surface_required = schema.get("surface_required") or []
+stage_required = schema.get("delivery_stage_required") or []
+out_of_scope_required = schema.get("out_of_scope_required") or []
+statuses = set(policy.get("statuses") or [])
+surface_states = set(policy.get("surface_states") or [])
+blocking_states = set(policy.get("blocking_surface_states") or [])
+filename_re = re.compile(schema.get("filename_pattern") or r".*")
+PLACEHOLDERS = {"", "-", "TBD", "待填", "N/A", "n/a"}
+HEX64 = re.compile(r"^[0-9a-fA-F]{64}$")
+fail = 0
+seen_seqs = set()
+
+def bad(msg):
+    global fail
+    print(f"FAIL A14 {msg}", file=sys.stderr)
+    fail = 1
+
+def text(v):
+    return "" if v is None else str(v).strip()
+
+def valid(v):
+    return text(v) not in PLACEHOLDERS
+
+def sha_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+for path in paths:
+    name = os.path.basename(path)
+    if not filename_re.match(name):
+        bad(f"{name} 文件名不符合 testplan 命名契约")
+        continue
+    try:
+        doc = yaml.safe_load(open(path, encoding="utf-8")) or {}
+    except Exception as exc:
+        bad(f"{name} YAML 无法解析：{exc}")
+        continue
+    if not isinstance(doc, dict):
+        bad(f"{name} 顶层必须是 mapping")
+        continue
+    # 两节必须先判存在性：缺节比缺字段更常见，先单独报一次，后面的报错才看得懂。
+    rd = doc.get("readiness")
+    plan = doc.get("plan")
+    if rd is None:
+        rd = {}   # B2a：readiness 节可选，验证面唯一来源是 SPEC 的 verification 块
+    elif not isinstance(rd, dict):
+        bad(f"{name} readiness 节不是 mapping")
+        rd = {}
+    if not isinstance(plan, dict):
+        bad(f"{name} 缺 plan 节或不是 mapping（第 2 节：用例表，尚无用例时留 `cases: []`）")
+        plan = {}
+    track = text(doc.get("track"))
+    if track not in track_required:
+        bad(f"{name} track 必须是 software|device：{track!r}")
+        continue
+    # D2：testplan 的 track 必须与 SPEC verification.track 一致（两处都有时）。
+    spec_track = ''
+    for _sp in glob.glob(os.path.join(os.environ.get('APDT_CHECK_ROOT', '.'), 'docs/pd/spec', '*.spc-*.md')):
+        _bn = os.path.basename(_sp)
+        if text(doc.get('seq')) and _bn.startswith(text(doc.get('seq')) + '.'):
+            _body = open(_sp, encoding='utf-8', errors='replace').read()
+            sm = re.search(r'^```yaml\s*$\s*verification\s*:([\s\S]*?)^```\s*$', _body, re.M)
+            if sm:
+                try: spec_track = str((yaml.safe_load('verification:' + sm.group(1)) or {}).get('verification', {}).get('track') or '')
+                except Exception: pass
+            break
+    if spec_track and spec_track != track:
+        bad(f"{name} track 与 SPEC verification.track 不一致：testplan={track!r} spec={spec_track!r}")
+
+    missing = [k for k in required + list(track_required.get(track) or []) if k not in doc]
+    if missing:
+        bad(f"{name} 缺顶层字段：{','.join(missing)}")
+        continue
+    # B2a：device 轨可选 readiness 节的 AC 集合必须与 SPEC verification.surfaces 完全一致。
+    if rd:
+        _spec_for_consistency = ''
+        for _sp in glob.glob(os.path.join(os.environ.get('APDT_CHECK_ROOT', '.'), 'docs/pd/spec', '*.spc-*.md')):
+            _bn = os.path.basename(_sp)
+            if _bn.startswith(text(doc.get('seq')) + '.'):
+                _spec_for_consistency = open(_sp, encoding='utf-8', errors='replace').read()
+                break
+        sm = re.search(r'^```yaml\s*$\s*verification\s*:([\s\S]*?)^```\s*$', _spec_for_consistency, re.M)
+        if sm:
+            try:
+                vd = (yaml.safe_load('verification:' + sm.group(1)) or {}).get('verification') or {}
+                spec_surface_acs = {str(r.get('spec_ac')) for r in (vd.get('surfaces') or []) if isinstance(r, dict)}
+            except Exception:
+                spec_surface_acs = set()
+            r_acs = {str(r.get('spec_ac')) for r in (rd.get('surfaces') or []) if isinstance(r, dict)}
+            if r_acs != spec_surface_acs:
+                bad(f"{name} readiness AC 集合与 SPEC 不一致：rd={sorted(r_acs)} spec={sorted(spec_surface_acs)}")
+
+    if rd:
+        missing_rd = [k for k in readiness_required if k not in rd]
+        if missing_rd:
+            bad(f"{name} readiness 节缺字段：{','.join(missing_rd)}")
+            continue
+    missing_plan = [k for k in plan_required if k not in plan]
+    if missing_plan:
+        bad(f"{name} plan 节缺字段：{','.join(missing_plan)}")
+    seq = text(doc.get("seq"))
+    filename_seq = re.match(r"^([0-9]+)\.tp[0-9]{2}-", name)
+    if not seq.isdigit():
+        bad(f"{name} seq 必须是数字：{seq!r}")
+    elif not filename_seq or filename_seq.group(1).lstrip("0") != seq.lstrip("0"):
+        bad(f"{name} 文件名 seq 与内容 seq={seq!r} 不一致")
+    if seq and seq in seen_seqs:
+        bad(f"{name} 同一 seq 有多份 testplan：{seq}")
+    if seq:
+        seen_seqs.add(seq)
+    version = text(doc.get("version"))
+    m_ver = re.match(r"^V([0-9]+)$", version)
+    if not m_ver:
+        bad(f"{name} version 必须是 V{{N}}：{version!r}")
+    else:
+        filename_ver = re.search(r"-V([0-9]+)\.yaml$", name)
+        if not filename_ver or filename_ver.group(1) != m_ver.group(1):
+            bad(f"{name} 文件名版本与内容 version={version!r} 不一致")
+    status = text(doc.get("status"))
+    if status not in statuses:
+        bad(f"{name} status 非法：{status!r}")
+    elif status != "READY":
+        bad(f"{name} status={status}，未就绪计划不得进入实现线")
+    if rd:
+        if text(rd.get("created_by")) != "apdt-tm":
+            bad(f"{name} created_by 必须是 apdt-tm")
+
+    if rd:
+        # 工单 04：验收标准在 SPEC 正文，不再有外部 AC 交付件/冻结件。
+        spec_rel = text(rd.get("spec"))
+        spec_path = spec_rel if os.path.isabs(spec_rel) else os.path.join(os.environ.get("APDT_CHECK_ROOT", "."), spec_rel)
+        if not os.path.isfile(spec_path):
+            bad(f"{name} SPEC 不存在：{spec_rel}")
+            continue
+        current_sha = sha_file(spec_path)
+        declared_sha = text(rd.get("spec_sha256"))
+        if not HEX64.match(declared_sha):
+            bad(f"{name} spec_sha256 不是 64 位十六进制")
+        elif declared_sha.lower() != current_sha:
+            bad(f"{name} spec_sha256 与当前 SPEC 不一致（变更走 SPEC 新版本）")
+        if "approved_by" in rd:
+            bad(f"{name} readiness 不得含 approved_by（PDE 落盘 SPEC 即完成，无 DIR 二次批准）")
+
+        spec_text = open(spec_path, encoding="utf-8", errors="replace").read()
+        spec_acs = set(re.findall(r"(?<![A-Za-z0-9_.])0*" + re.escape(seq) + r"\.ac[0-9]{2}[a-z]?(?![A-Za-z0-9_.])", spec_text))
+        if not spec_acs:
+            bad(f"{name} SPEC 未识别到任何 {seq}.acNN 判据")
+        rows = rd.get("surfaces")
+        if track == "device":
+            devices = doc.get("device_matrix")
+            if not isinstance(devices, list) or not devices:
+                bad(f"{name} device_matrix 不能为空")
+            else:
+                for i, dev in enumerate(devices, 1):
+                    if not isinstance(dev, dict):
+                        bad(f"{name} device_matrix[{i}] 必须是 mapping")
+                        continue
+                    for key in ("id", "model", "os", "role", "capability_evidence"):
+                        if not valid(dev.get(key)):
+                            bad(f"{name} device_matrix[{i}] 缺 {key}")
+
+        spec_seen = set()
+        if not isinstance(rows, list) or not rows:
+            bad(f"{name} surfaces 不能为空")
+        else:
+            for i, row in enumerate(rows, 1):
+                if not isinstance(row, dict):
+                    bad(f"{name} surfaces[{i}] 必须是 mapping")
+                    continue
+                miss = [k for k in surface_required if not valid(row.get(k))]
+                if miss:
+                    bad(f"{name} surfaces[{i}] 缺：{','.join(miss)}")
+                spec_ac = text(row.get("spec_ac"))
+                if spec_ac not in spec_acs:
+                    bad(f"{name} surfaces[{i}] spec_ac 不在 SPEC：{spec_ac}")
+                spec_seen.add(spec_ac)
+                state = text(row.get("state"))
+                if state not in surface_states:
+                    bad(f"{name} {spec_ac} state 非法：{state!r}")
+                if state in blocking_states:
+                    bad(f"{name} {spec_ac} 判定面仍缺失：{state}")
+                if state == "OUT-OF-SCOPE":
+                    miss_scope = [k for k in out_of_scope_required if not valid(row.get(k))]
+                    if miss_scope:
+                        bad(f"{name} {spec_ac} OUT-OF-SCOPE 缺：{','.join(miss_scope)}")
+        missing_spec = [ac for ac in spec_acs if ac not in spec_seen]
+        if missing_spec:
+            bad(f"{name} 漏 SPEC AC 判定面：{','.join(missing_spec)}")
+
+        chain = rd.get("delivery_chain")
+        if not isinstance(chain, list) or not chain:
+            bad(f"{name} delivery_chain 不能为空")
+        else:
+            first = chain[0] if isinstance(chain[0], dict) else {}
+            if text(first.get("type")) != "walking-skeleton":
+                bad(f"{name} delivery_chain 第一阶段必须是 walking-skeleton")
+            planned = set()
+            for i, stage in enumerate(chain, 1):
+                if not isinstance(stage, dict):
+                    bad(f"{name} delivery_chain[{i}] 必须是 mapping")
+                    continue
+                miss = [k for k in stage_required if not valid(stage.get(k))]
+                if miss:
+                    bad(f"{name} delivery_chain[{i}] 缺：{','.join(miss)}")
+                tickets = stage.get("tickets") or []
+                if not isinstance(tickets, list):
+                    bad(f"{name} delivery_chain[{i}].tickets 必须是列表")
+                    continue
+                for t in tickets:
+                    ts = text(t)
+                    if not re.match(r"^0*" + re.escape(seq) + r"\.tck[0-9]{2}$", ts):
+                        bad(f"{name} 非法计划票号：{ts}")
+                        continue
+                    if ts in planned:
+                        bad(f"{name} 计划票号重复：{ts}")
+                    planned.add(ts)
+            if not planned:
+                bad(f"{name} delivery_chain 未登记任何计划票")
+
+        wip = rd.get("wip_policy") or {}
+        if not isinstance(wip, dict):
+            bad(f"{name} wip_policy 必须是 mapping")
+        else:
+            if text(wip.get("new_scope")) != "next_batch":
+                bad(f"{name} wip_policy.new_scope 必须是 next_batch")
+            if wip.get("verification_debt_only") is not True:
+                bad(f"{name} wip_policy.verification_debt_only 必须为 true")
+
+    # 采集协议不是 yaml 判据：同窗口/APK/场景与 ABBA 等顺序是场景相关的策略选择，
+    # 写在 apdt-dir/policy.md；A14 只守设备矩阵与逐 AC 判定面这些结构事实。
+
+    # ---- 第 2 节：用例表（2026-12-07 用户裁定：用例并入 testplan，不另建用例文件）----
+    cases = plan.get("cases")
+    if cases is None:
+        cases = []
+    if not isinstance(cases, list):
+        bad(f"{name} plan.cases 必须是列表")
+        cases = []
+    for i, case in enumerate(cases, 1):
+        if not isinstance(case, dict):
+            bad(f"{name} plan.cases[{i}] 必须是 mapping")
+            continue
+        miss = [k for k in case_required if not valid(case.get(k))]
+        if miss:
+            bad(f"{name} plan.cases[{i}] 缺：{','.join(miss)}")
+    if cases:
+        # 防回退：补用例那一步只能加第 2 节，不许把已批准的判定面从第 1 节抹掉。
+        # 用「真值判断」而不是 valid()：空列表/空 mapping 经 text() 会变成 "[]"/"{}"，
+        # 落在 PLACEHOLDERS 之外，valid() 会把它当有值——那正是这一步要拦的形状。
+        if not any(rd.get(k) for k in ("surfaces", "delivery_chain", "wip_policy")):
+            bad(f"{name} plan 节已有 {len(cases)} 条用例，但 readiness 节为空（补用例不得抹掉已批准判定面）")
+        if m_ver and int(m_ver.group(1)) < 2:
+            bad(f"{name} plan 节已有用例但 version={version}（补用例必须升版到 V2 以上）")
+
+if fail == 0:
+    print(f"OK A14 验证就绪矩阵：{len(paths)} 份 plan 通过")
+sys.exit(fail)
+PY
+rc=$?
+if [ "$rc" = 0 ]; then
+  ok "A14 验证就绪矩阵：校验通过"
+else
+  bad "A14 验证就绪矩阵：有缺失或不一致（见上）"
+fi
+exit "$rc"

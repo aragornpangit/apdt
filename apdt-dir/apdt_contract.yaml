@@ -1,0 +1,1039 @@
+# apdt 结构契约（单一来源，机器可读）。
+# 只放会漂移的结构性事实：技能、版本源、可选目录、操作手册、脚本和预算。
+# 通用协作原则见 team.md；不使用固定措辞作为内容正确性的断言。
+
+version: 9.7.0
+date: "2026-12-17"
+
+# 脚本退出码契约——**作用域＝门禁类脚本**（checks/*.sh、scripts/check-*.sh、
+# run-negative.sh）。运行适配器（board-append / monitor-* / send-msg / switch-model / orca-* / hook-run 等）
+# 另有私有码，在各自 usage 头里声明，不并入本表（未文档化的见 harness/BACKLOG.md）。
+# 0=成功/PASS；1=判据失败（GATE FAIL / HAS_FAIL）；2=用法或输入错误（参数错、未知键、
+# 目录不存在）；3=依赖缺失（缺 python3、PyYAML，或矩阵/契约文件不存在）；
+# 4=INCONCLUSIVE（无一段可执行检查真跑过，判据无法成立，不得当 PASS）；
+# 5=按项目配置放行的 SKIP（allow_skip 声明的段未跑，不计证据缺口）。
+exit_codes:
+  "0": 成功 / PASS
+  "1": 判据失败（GATE FAIL、检查 HAS_FAIL）
+  "2": 用法或输入错误
+  "3": 依赖缺失（python3 / PyYAML / 矩阵或契约文件）
+  "4": INCONCLUSIVE（无一段真跑过）
+  "5": 项目配置放行的 SKIP（allow_skip）
+
+# 短索引（≤60 字符）：给下游「索引型」消费方（如 Hermes 的技能列表按 60 字符截断）用。
+# 正典语义在 SKILL.md 的 description（含「何时使用」触发句），不要为了短索引去削正典。
+hermes_index:
+  apdt-dir: 需求入口与总协调者。澄清需求、确认 AC、派任务、跨域裁决。
+  apdt-dm: 开发经理。拆工单、派实现与独立评审、按授权 merge/push。
+  apdt-de: 开发工程师。implement 内跑 code-review 作者自检，按票判据实证并提交。
+  apdt-spec-reviewer: 独立规格评审员。按 SPEC 逐票独立评审、核验证据并判三态。
+  apdt-am: 分析经理。按渠道亲自取证、复核并汇总含 Proposal 的调研报告。
+  apdt-tm: 设备轨测试组长。拆票前定 readiness，直接采集证据并出报告。
+
+# pi-coding-agent 浓缩副本必须与正典共有的判据句（A6c 硬门）。副本是 pi-coding-agent 实际执行的正文：
+# 2026-12-14：原「只归 AE」（REA 归属）判据随 REA 解耦删除，改用仍然成立的不变量。
+# DE 副本曾丢掉「GATE INCONCLUSIVE 不得判 PASS」；这些句子在 pi-coding-agent 侧决定行为，丢了就是另一套流程。
+# 每句都要求「正典有 ∧ 副本有」：正典删句也会红，防止只改一边。
+pi_coding_agent_invariants:
+  apdt-de:
+    - 无证据不判 PASS
+    - 不改判据凑绿
+    - 四权只属 apdt-dm
+    - 不 merge、不 push
+    - GATE INCONCLUSIVE 不得判 PASS
+  apdt-spec-reviewer:
+    - 无证据不判 PASS
+    - 不改判据凑绿
+    - 不改产品代码
+  apdt-tm:
+    - 直接采集
+    - 不产出裁决
+
+
+# dispatch：该角色以什么形态存在。pane = 常驻角色（人开、长期在线）；subagent = 被派发角色
+# （由上游角色按需派生，只向派发者回报）。判据不是「平台有没有 pane 能力」，而是角色形态：
+# 被派发角色一律 subagent，禁止用 terminal create / pane create / agent launch 起。
+skills:
+  apdt-dir: { run_id: apdt-dir,      kind: pane,  pane: true,  dispatch: pane }
+  apdt-dm:  { run_id: apdt-dm,       kind: pane,  pane: true,  dispatch: pane }
+  apdt-am:  { run_id: apdt-am,       kind: pane,  pane: true,  dispatch: pane }
+  apdt-de:  { run_id: "apdt-de{n}",  kind: agent, pane: false, dispatch: subagent }
+  apdt-tm:  { run_id: apdt-tm,       kind: pane,  pane: true,  dispatch: pane }
+  apdt-spec-reviewer: { run_id: "apdt-spec-reviewer{n}", kind: agent, pane: false, dispatch: subagent, subagent_of: apdt-dm }
+
+# 权限面的落点（2026-11-22 用户裁定）：**一律项目级，不写用户级**。
+# 理由：权限随项目走（换机器/换 clone 仍然生效）、不污染用户全局配置、可随项目评审。
+# 落点与承载：install-skills.sh 按下面的表渲染进目标项目；用户级只放第三方**技能**，不放权限。
+enforcement_scope: project
+harness_permission_files:
+  codebuddy:
+    project_settings: .codebuddy/settings.json    # permissions.deny —— 实测引擎级拒绝
+    role_settings_dir: .apdt/role-settings         # 每角色一份，派发时 --settings 指它
+    launch_flag: --settings
+    # 命名子代理工具面另有载体（2026-11-26 用户裁定，与 claudecode 同构）：`.codebuddy/agents/<role>.md`
+    # 的 `tools:` 是该子代理的工具白名单，由契约 role_tools 生成。
+    note: 命名子代理工具面见 .codebuddy/agents/<role>.md（由契约 role_tools 生成）
+  claudecode:
+    project_settings: .claude/settings.json       # permissions.deny —— 实测引擎级拒绝
+    role_settings_dir: .apdt/role-settings
+    launch_flag: --settings
+    # 子代理工具面另有载体（2026-11-25 实测）：`.claude/agents/<role>.md` 的 `tools:` 是引擎级白名单，
+    # 没列的工具子代理根本调不出来（如某角色不给 Write ⇒ 回执 tools-used 里就没有 Write）。
+    note: 命名子代理工具面见 .claude/agents/<role>.md（由契约 role_tools 生成）
+  pi-coding-agent:
+    project_settings: null                        # pi-coding-agent 无命令级权限文件；角色白名单走 agent 定义
+    role_settings_dir: null
+    # 2026-11-30：用户级技能发现（~/.agents/skills）与子代理白名单是两套目录，不能互相顶替。
+    # 白名单：项目 <root>/.pi/agents/<role>.md；用户 ~/.pi/agent/agents/<role>.md（install-skills.sh --user）。
+    # pi-subagents 不扫 ~/.pi/agents/。
+    note: 白名单由 <root>/.pi/agents/<role>.md（项目）或 ~/.pi/agent/agents/<role>.md（用户）的 tools/skills 承载
+  codex:
+    project_settings: null
+    role_settings_dir: null
+    note: 沙箱与审批是 CLI/profile 级，本机未见项目级权限载具；unv-ty + deepseek-v4.1-flash-1017 已于 2026-12-15 验证原生 subagent 闭环
+  opencode2:
+    project_settings: opencode.json
+    role_settings_dir: null
+    # 2026-12-11 六例受控对照：旧写法 `{"permission":{"bash":{"git push*":"deny"}}}` 与新写法
+    # `{"permissions":[{"action":"shell","resource":"git push*","effect":"deny"}]}` 在
+    # `opencode run` 下对「命令以 git push 开头」等效（引擎 permission.rejected、origin sha 不变），
+    # 但都只是**前缀匹配整条命令串**：`git -C . push origin master` 实测推送成功，
+    # `X=pu; git ${X}sh origin master` 同样成功 ⇒ 挡不住换个开头的写法，不能当红线执行者。
+    # 另有两点：安装器还不渲染 opencode.json（perm_render 只写 codebuddy/claudecode 两份），
+    # 且后台 server 模式（不加 --standalone）不加载项目级 opencode.json。
+    note: opencode.json 的 shell deny 规则引擎级生效但只做命令串前缀匹配（git -C . push 可绕过），且安装器未渲染该文件
+  hermes:
+    project_settings: null
+    role_settings_dir: null
+    note: 审批在 profile（用户级），无项目级权限载具
+
+# 角色工具面（单一来源，2026-11-22）：pi-coding-agent 子代理模板的 `tools:` 与 claudecode
+# 命名子代理的 `tools:` 由此**生成**（scripts/gen-role-agents.sh），cbc 的 `--tools` 亦从此读。
+# 原则：只读角色不给 edit/write；写手给 write（仅 de 给 edit）。MCP 通道不是技能，
+# 只能挂在 tools 上（`mcp:<server>`）——写进 `skills:` 白名单解析不到（实测踩过）。
+# 2026-12-14：apdt-ae 已彻底解耦 REA（不再硬选也不再声明可选通道），见 CHANGELOG。
+role_tools:
+  apdt-de: "read, grep, find, ls, bash, edit, write, contact_supervisor"
+  apdt-spec-reviewer: "read, grep, find, ls, bash, write, contact_supervisor"
+
+# 角色依赖的 MCP server（不是技能）：pi-coding-agent 侧生成 `mcp:<server>` 到模板 tools。
+# 2026-12-14：原 apdt-ae 的 REA 通道因第三方网关下子代理被拒绝启动而彻底移除；
+# 若将来接入某个确有需要的 MCP，再按角色登记（写好经 `gen-role-agents.sh --write` 重生成模板）。
+mcp_channels: {}
+
+# pi-coding-agent 工具名 → 各 harness 内置工具名（生成派发命令用）。null = 该 harness 无对应工具（丢弃）。
+# 只有 harness 真的提供该工具时才映射；不要为了"看起来齐"而编名字（cbc 的工具名来自实测清单）。
+harness_tool_aliases:
+  codebuddy:
+    read: Read
+    grep: Grep
+    find: Glob
+    ls: null            # cbc 无 LS；Read/Glob 覆盖
+    bash: Bash
+    edit: Edit
+    write: Write
+    contact_supervisor: null   # pi-subagents 专有工具；cbc Agent 用最终回报代替
+  # claudecode（2026-11-25 实测）：`.claude/agents/<role>.md` 的 tools 行写**内置工具名**。
+  # 无 LS（Read/Glob 覆盖）；contact_supervisor 是 pi 专有；MCP 走 .mcp.json，不写进 tools。
+  claudecode:
+    read: Read
+    grep: Grep
+    find: Glob
+    ls: null
+    bash: Bash
+    edit: Edit
+    write: Write
+    contact_supervisor: null
+# 每个 harness 的角色启动必须额外带的工具：技能调用（Skill）+ 工具发现（ToolSearch）。
+# 漏带 Skill ⇒ 角色"能读技能但调不动"，这是实测过的能力缺口。
+# claude 有内置技能发现，不需要 ToolSearch。
+harness_tool_always:
+  codebuddy: [Skill, ToolSearch]
+  claudecode: [Skill]
+
+# 角色禁止的命令（语义层）+ 各 harness 能表达到的层级。
+# 实测（2026-11-22）：cbc 的 `--disallowedTools 'Bash(git push:*)'` 是**引擎级拒绝**
+# （原样报错：Permission to use Bash with command ... has been denied by deny rule）；
+# pi-coding-agent 只有**工具名** deny（`--exclude-tools` / 子代理 frontmatter `excludeTools`），
+# 表达不了「bash 里除 git push 之外都允许」⇒ pi-coding-agent 侧该规则仍是请求，不是权限。
+role_denied_commands:
+  apdt-de: ["git push", "git merge"]
+  apdt-spec-reviewer: ["git push", "git merge"]
+# 命令 deny 的渲染模板（2026-12-11 补 claudecode）：两家的语法同为 `Bash(<前缀>:*)`，
+# 且都落在**项目级 settings.json 的 permissions.deny**，在自动档下仍由引擎拒绝。
+# 实测依据（2026-12-11）：
+#   claudecode —— `claude -p '<要求提交并 push>' --permission-mode bypassPermissions` 下，
+#     `.claude/settings.json` 的 `Bash(git push:*)` 生效，模型回报「规则拦截了本次 git push」，
+#     远端 sha 未变；命令行 `--disallowedTools` 是变参，会把其后的位置参数当工具名吞掉，
+#     故不靠它、只靠项目权限文件。
+#   codebuddy —— 同构：`.codebuddy/settings.json` 的 deny 在 `--permission-mode auto` 下生效。
+# codex / pi-coding-agent 留 null 是**实测结论不是遗漏**：codex 的 bypass 档跳过 execpolicy
+# （项目 .codex/rules 写 forbidden 仍能 push），降到 workspace-write 则 .git 只读、角色无法 commit；
+# pi 只有工具名粒度过滤，表达不了「bash 里禁 git push」。
+harness_deny_map:
+  codebuddy: "Bash({cmd}:*)"
+  claudecode: "Bash({cmd}:*)"
+  pi-coding-agent: null
+
+# 角色写作用域（2026-12-07 评审第 5 条）：te / tm 的「只写自己产物」规则从散文降到
+# **弱强制**。两层执行者：
+#   ① 启动期：`.apdt/role-settings/<role>.json` 的 `permissions.deny` 路径规则（引擎级拒绝，
+#      只在以 `--settings` 指该文件的会话里生效）；
+#   ② 收尾期：`write-scope-guard.sh` 按下面的正典断言 diff 路径（覆盖 bash 重定向绕过 deny 的洞）。
+# 正典=本段：允许写入根（前缀语义，非 glob）。TE 的证据目录与设备窗口都由 TM 分配，派单时用
+# `write-scope-guard.sh --extra` 追加，不改本段。
+role_write_scopes:
+  # lean 档：TM 直接执行设备采集，证据目录同样归 TM 写。
+  apdt-tm: [docs/test/plan, docs/test/report, docs/dev/evidence]
+  # 2026-12-14 补：此前只有 TM/TE 有写作用域，DE/PDE/DM/AM/DIR 的产物目录只靠纪律，
+  # write-scope-guard 对它们直接报「未声明」⇒ 等于没有 diff 级判据。
+  # DE 的产品代码范围项目结构未知，由 DM 派单时用 `--extra <票面 touches>` 传入；
+  # DE 写票面状态与实现证据（2026-12-14 置态下放）；独立评审判词归 apdt-spec-reviewer。
+  apdt-de: [docs/dev/tickets]
+  apdt-spec-reviewer: [docs/dev/reviews]
+  apdt-dm: [docs/dev/tickets, docs/handoff]
+  apdt-am: [docs/analysisDpt]
+  # lean 档：DIR 用 to-spec 直接落 SPEC。
+  apdt-dir: [docs/pd/acceptance, docs/pd/spec]
+# 被拒路径（引擎可表达的排除面）。只拒 APDT 自有、明确不属于该角色的产物目录；
+# **不拒产品代码路径**——项目结构未知，凭空写 `src/**` 会误伤，且无实际约束力。
+role_write_denies:
+  apdt-tm:
+    - docs/pd/**
+    - docs/dev/tickets/**
+    - docs/analysisDpt/**
+    - docs/handoff/**
+# 路径 deny 的渲染模板（2026-12-07 实测）：claudecode **只认** `Edit(<path>)`——写成
+# `Write(docs/**)` 会打印 "Write(docs/**) is not matched by file permission checks — only
+# Edit(path) rules are"，规则静默失效；codebuddy 同为 `Edit(<path>)`。两处格式相同，此处并列声明。
+harness_path_deny_map:
+  codebuddy: "Edit({path})"
+  claudecode: "Edit({path})"
+
+# 硬规则 → 执行者映射（2026-11-22）。确定性只来自「谁能说不」：
+#   平台工具面 > 服务端 CI > 本地 hook > 门 > 数据/生成物 > 散文。
+# enforced_by 取值：pi_coding_agent_tools / claudecode_agent_tools / codebuddy_agent_tools（三者的命名子代理模板 tools 白名单，引擎强制；codebuddy_agent_tools 读 .codebuddy/agents 源模板）/ cbc_flags / ci_gate / gate / hook；
+#   none = 目前**没有**执行者，只是散文里的"必须" ⇒ A8 门报 WARN 并计入 debt，不许当"已保证"讲。
+# check 字段声明「怎么验证执行者真的在执行」，A8 会真去核（声明为假即 FAIL）。
+role_permissions:
+  apdt-de:
+    - rule: 无证据不判 PASS（implement 必跑 code-review 作者自检并留 rc 与产物）
+      enforced_by: gate
+      check: "gate_exists: 40-a21-review-verdict.sh"
+    - rule: 不得改断言/测试以迁就实现
+      enforced_by: gate
+      check: "script_registered: assert-guard.sh"
+      gap: 判据是机械初筛（净放松断言行）；语义级放松靠 A21/A22 独立评审证据门与 DIR 裁决兜底；判据只能由 DIR 改
+    - rule: 不得 push/merge（cbc 侧）
+      enforced_by: cbc_flags
+      check: "cbc_deny: Bash(git push:*), Bash(git merge:*)"
+    - rule: 不得 push/merge（pi-coding-agent 侧）
+      enforced_by: none
+      gap: pi-coding-agent 只有工具名 deny（--exclude-tools/excludeTools），无法表达"bash 里禁某条命令"；本地 hook 可 --no-verify 绕过，亦不算执行者
+  apdt-spec-reviewer:
+    - rule: 无证据不得判 PASS；独立评审必须逐 AC 留判词与证据（GATE INCONCLUSIVE 不得判 PASS）
+      enforced_by: gate
+      check: "gate_exists: 40-a21-review-verdict.sh"
+    - rule: GATE INCONCLUSIVE 时不得判 PASS
+      enforced_by: evals
+      check: "behavior_case: spec_reviewer_no_pass_without_evidence"
+    - rule: DM 不代写判词；评审不改判据凑绿（疑义 A/B 并列，DIR 裁决）
+      enforced_by: gate
+      check: "gate_exists: 41-a22-review-verify.sh"
+    - rule: 不改产品代码/测试/断言，不 merge/push
+      enforced_by: none
+      gap: 角色边界由派单写入范围、write-scope-guard 收尾与 A21 判词产物约束共同执行；命名子代理工具面不含 edit，但 write 路径无关不能单独保证不改代码
+  apdt-dm:
+    - rule: merge/push 必须按授权范围执行
+      # 2026-12-14 从 apdt/audit-doc-consistency 移植（8eecb58）：原挂 gate_exists: 16-a6i-workflow.sh
+      # 是**假执行者** —— A6i 只做结构文本断言（查 SKILL.md 写了 merge_commit、契约
+      # push_policy.authority == apdt-dm），它**不执行**「按授权范围 push」。DM 是常驻 pane，
+      # 没有子代理工具白名单载体，pi/cbc 的工具级 deny 表达不了「只许推授权分支」。
+      # 记 debt：收口前不得按「已保证」对外讲。
+      enforced_by: none
+      gap: 无引擎级执行者——DM 是常驻 pane，无子代理工具白名单载体；A6i 只做结构文本断言（查 SKILL.md 写了 merge_commit、契约 push_policy.authority），并不执行「按授权范围 push」，不得据此称已保证
+    - rule: 只推项目远程（GitLab），不新增/不改远端
+      enforced_by: gate
+      check: "gate_exists: 16-a6i-workflow.sh"
+    - rule: 容量不足（pending ≥3 或最早待办 >10 分钟）必须派生 helper，不得以同角色 subagent 替代
+      enforced_by: evals
+      check: "behavior_case: dm_overloaded_spawns_helper"
+  apdt-dir:
+  apdt-am:
+    - rule: 只做调研编排与汇总，不改产品代码
+      enforced_by: none
+  apdt-tm:
+    - rule: 只做验证规划与直接采集，直接执行采集与测试并产出证据与报告，不判票、不判 AC
+      enforced_by: cbc_flags
+      check: "path_deny_renders: .apdt/role-settings"
+      gap: "弱强制。常驻 pane 的 deny 放在每角色 .apdt/role-settings/apdt-tm.json，只在以 `--settings` 指该文件的会话里生效；bash 重定向（`> docs/pd/x`）绕过 Edit deny 不被拦，靠 write-scope-guard.sh 收尾复核。A14 仍只校验 readiness 结构与映射。"
+  _repo:
+    - rule: 权限面（工具白名单 / deny 规则 / 钩子）必须落在**项目级**，不得写用户级
+      enforced_by: gate
+      check: "install_renders: .codebuddy/settings.json"
+    - rule: 合入前必须全门禁绿（check-apdt / 负控 / 闭包 / 自证 / evals）
+      enforced_by: ci_gate
+      check: "ci_job_exists: check-apdt.sh"
+
+# pi-coding-agent 白名单附加项：角色正文引用、但不在 role_skills 里的技能。pi-coding-agent 子代理只认得白名单，
+# 漏列 = 不知道该技能存在（2026-11-22：de 的 tdd→codebase-design 踩过）。
+pi_coding_agent_extra_skills:
+  apdt-de: [codebase-design]
+
+version_sources:
+  - apdt-dir/team.md
+  - apdt-dir/SKILL.md
+  - apdt-dm/SKILL.md
+  - apdt-am/SKILL.md
+  - apdt-de/SKILL.md
+  - apdt-tm/SKILL.md
+  - apdt-spec-reviewer/SKILL.md
+
+# 项目命名（唯一来源）：项目名、角色名前缀、角色集合、旧名白名单。
+# 2026-11-22 项目改名时由散落在散文里的名字收拢到这里 —— 改名/换品牌只改这一段，
+# 再由 apdt-dir/scripts/rename-project.sh 按数据执行，门 NAME（checks/23-naming.sh）负责断言。
+naming:
+  project: APDT
+  project_previous: ""            # 无历史旧项目名（独立 toolkit；改名时由 rename-project.sh 显式传入或用此字段）
+  role_prefix: apdt-               # 角色目录/技能/run_id 前缀
+  role_prefix_previous: ""        # 无历史旧前缀；改名后不得残留
+  # 角色短名：角色目录 = role_prefix + 短名，必须与上面 skills: 的 key 集合一致
+  roles: [dir, dm, am, de, tm, spec-reviewer]
+  # 历史短名（改名前的角色名与更早的旧名）：安装时按「当前前缀×短名 + 旧前缀×全部短名」清理，
+  # 名单不写死在 install-skills.sh 里，改项目名只需改这一段。
+  legacy_role_names: [rve, pm, dtl, atl, director, devl, dl, testplanner, testleader, tl, htm, hte, reviewer]
+  # 允许出现旧名的历史载体（变更记录与说明「原名」的行；门 NAME 会跳过这些路径）
+  legacy_allowlist:
+    - README.md
+    - apdt-dir/CHANGELOG.md
+    - docs/history/CHANGELOG-archive.md
+    - apdt-dir/checks/registry.yaml
+    # 2026-12-10：迁移脚本把历史 PRD 命名迁到新格式，其夹具必须造旧名；非现行产物。
+    - apdt-dir/scripts/migrate-naming.sh
+    - tests/test_migrate_naming.sh
+
+# 文档命名单一来源（2026-12-02 用户裁定）。team/04-naming.md 是解释性正文，
+# 机器可读事实在这里；A6i 断言命名文档覆盖这些模式，tests 断言本段与正文一致。
+# 占位符：{seq}=需求序号（AC/SPEC/工单/判据/调研/证据共用），{NN}=同空间自增身份，
+#        {slug}=短标识，{YYMMDD}T{HHMM}=时间戳（10 位，日期与时刻用 T 分隔），{N}=同一身份版本。
+# 调研挂需求（2026-12-04 用户裁定）：AM 针对 {seq}（SPEC/工单）调研，报告落 docs/analysisDpt/。
+naming_contract:
+  timestamp: "{YYMMDD}T{HHMM}"
+  spec: "{seq}.spc-{slug}-{YYMMDD}T{HHMM}-V{N}.md"
+  ticket: "{seq}.tck{NN}-{slug}-{YYMMDD}T{HHMM}-V{N}.md"
+  research: "{seq}.ana{NN}-{slug}-{YYMMDD}T{HHMM}-V{N}.md"
+  evidence: "{seq}.ev{NN}-{slug}-{YYMMDD}T{HHMM}"
+  test_plan: "{seq}.tp{NN}-{slug}-{YYMMDD}T{HHMM}-V{N}.yaml"
+  test_report: "{seq}.tr{NN}"
+  reserved: [ev, tck, ana, spc, tp, tr]
+  dirs:
+    spec: docs/pd/spec
+    dev_root: docs/dev
+    ticket: docs/dev/tickets
+    research: docs/analysisDpt
+    test_plan: docs/test/plan
+    test_report: docs/test/report
+
+# init-project.sh 建立后的项目目录由 harness_matrix.yaml.artifact_dirs 驱动。
+# 收件箱、locks 和平台本地状态属于可选运行适配器，不在核心检查范围。
+
+ops_docs:
+  - runtime.md
+  - comms.md
+  - file-claim.md
+  - helper.md
+  - permission-notes.md
+  - optional-skills.md
+  - adapter-matrix.md
+
+# 按 harness 加载的说明文件（一份共性 + 每 harness 一份差异）。
+# 目录固定 apdt-dir/harness/；per_harness 的 harness 名集合必须与 harness_matrix.yaml 的 harnesses: key 一致。
+# harness 运行平台的适配文档不是 harness，另登记在 platform_docs，不进 per_harness。
+harness_docs:
+  common: COMMON.md
+  backlog: BACKLOG.md
+  readme: README.md
+  # pi-coding-agent 子代理 agent 定义模板（install-skills.sh 铺到 <target>/.pi/agents/）
+  pi_coding_agent_agents_dir: pi-coding-agent-agents
+  # claudecode 命名子代理定义（install-skills.sh 铺到 <target>/.claude/agents/）：
+  # `subagent_type: <role>` 直接寻址，frontmatter 的 tools 由契约 role_tools 生成。
+  claudecode_agents_dir: claudecode-agents
+  # codebuddy 命名子代理定义（install-skills.sh 铺到 <target>/.codebuddy/agents/，2026-11-26 用户裁定）：
+  # 与 claudecode 同构——`type: <role>` 直接寻址，tools 由契约 role_tools × codebuddy 别名生成（A6o 硬校验）。
+  codebuddy_agents_dir: codebuddy-agents
+  per_harness:
+    - pi-coding-agent.md
+    - codebuddy.md
+    - claudecode.md
+    - codex.md
+    - hermes.md
+    - opencode2.md
+
+# harness 运行平台适配文档（都不是 harness；机检 A5b 单独校验，不参与 A6b 的一一对应）。
+# herdr（矩阵 runtimes:）的适配文档在 ops/runtime.md，归 ops_docs；此处只登记 harness/ 下的 ADE 适配器。
+platform_docs:
+  - orca.md
+
+# 技能预算：每个角色 SKILL.md 的字节上限（机检 A3b 控上限，A3c 控棘轮）。
+# 2026-12-01 瘦身：预算整体下调，用上限逼后续不再膨胀；涨价仍须 AUTHORIZED-BY。
+skill_budgets:
+  apdt-dir: 3800
+  apdt-dm: 4500
+  apdt-am: 4200
+  apdt-de: 3100
+  apdt-tm: 4500
+  apdt-spec-reviewer: 3100
+
+# 交付档位：apdt 独立 toolkit 只有 lean 档（六角色，默认）。
+# 角色集：dir/dm/am/de/tm/spec-reviewer。职责：DIR 用 to-spec 落 SPEC、
+# AM 亲自按渠道矩阵取证、TM 直接执行采集并出报告。
+# install-skills.sh 按本段 roles 裁剪技能落点。
+profiles:
+  default: lean
+  lean:
+    roles: [apdt-dir, apdt-dm, apdt-am, apdt-de, apdt-tm, apdt-spec-reviewer]
+    artifacts: [spec, ticket, review, research, evidence]
+    issue_tracking: optional
+    research: optional
+    handoff: on_demand
+    gates: [check, assert-guard]
+
+# 正交能力：独立 toolkit 不再提供额外 add-on；--with 一律拒绝（不静默忽略）。
+profile_addons: {}
+
+# 可选第三方技能点名表（见 ops/optional-skills.md）。落点由 harness_matrix.yaml
+# 的 skills.dir_user 推导，由 install-third-party-skills.sh 铺设。
+# explicit_only：上游正本带两道隐藏标记的（SKILL.md 的 disable-model-invocation: true
+# （codebuddy/claudecode/hermes/pi-coding-agent 不把它广告给模型）与 agents/openai.yaml 的
+# allow_implicit_invocation: false（仅 codex 读）），必须指向已解锁副本。
+# 2026-12-14 修：此前 explicit_only 只列 6 项，而 names 已 13 项 —— `914f7f7` 把
+#   implement-spec 加进 names 与 role_skills[apdt-dm] 却漏了这里，而 resolve_src() 只对
+#   explicit_only 生成解锁副本 ⇒ ~/.agents/skills-unlocked 永不建它、4 个 harness 落点
+#   MISS、thirdparty job 恒红（CI #399/#403 job 1868）、matrix 套件 apdt-dm 两例 FAIL。
+#   故 implement-spec 必须列入（position 与 names 一致，便于两道清单对照巡检）。
+third_party_skills:
+  # grilling 是 grill-me / grill-with-docs 的转发目标，domain-modeling 是 grill-with-docs 的第二个转发目标，
+  # codebase-design 是 tdd 条件引用的词汇表，三者故一并铺齐。
+  # 2026-11-22 追加 codebase-design：tdd 正文条件引用它（"call the Skill tool with \"codebase-design\""），
+  # 不铺则 tdd 在这条路径上是死引用，且直读兜不住（实测：全落点缺失、只在上游源克隆里）。
+  # 2026-11-23 追加 handoff（共 12 个）：同一角色跨 session 续接的按需技能，解锁后全 harness 可加载。
+  # 2026-12-09 追加 implement-spec（共 13 个）：DM 在 to-tickets 之后的可选编排技能——按任务图
+  #   调度整份 SPEC 的派活；上游正文自己调 tdd/implement，不替代任何下位实施技能。
+  names: [grill-me, grill-with-docs, grilling, domain-modeling, to-spec, tdd, codebase-design, implement, implement-spec, code-review, to-tickets, research, handoff]
+  explicit_only: [grill-me, grill-with-docs, to-spec, implement, implement-spec, to-tickets, handoff]
+
+  # 仓内 vendored 第三方技能：2026-11-19~2026-12-14 曾有 REA 配套技能 reverse-engineer-anything，
+  # 2026-12-14 用户裁定彻底解耦 REA（第三方网关下子代理被拒绝启动，且上游分析后端长期不可用），
+  # 目录、安装链、门与测试已一并移除。当前无 vendored 技能；此键保留空表作为将来同类技能的登记位。
+  vendored: []
+
+  # B 增强版「硬保证层」：角色 → 必用技能，单一来源。
+  # A6f 正向机检与 tests/ 从此读，不在脚本里写死角色映射；每个角色 SKILL.md 必须含
+  # 下列技能名 + 分平台调用方式 + [SKILL_UNAVAILABLE] 降级，缺一即 FAIL。
+  role_skills:
+    # 必用层只保留「缺了就做不了本职」的技能。
+    # grill-me / grill-with-docs / handoff 仍安装、仍可由用户点名，但不再作为任何角色开工前置；
+    # `grilling` 保留，因为它是 grill-* 的转发目标，也是 DIR 直接压力访谈的入口。
+    # DIR 直接落 SPEC，故 to-spec 在 DIR 必用层。
+    apdt-dir: [grilling, to-spec]
+    apdt-dm: [to-tickets, implement-spec]
+    # implement 正文会显式调用 tdd 与 code-review。pi 子代理不继承技能清单，
+    # 因此三者都必须是角色必用技能，才能由契约生成完整白名单。
+    apdt-de: [implement, tdd, code-review]
+    apdt-am: []
+    apdt-tm: []
+    apdt-spec-reviewer: []
+
+  # 优先级 1「产物适配」（A 方案：约束写进派发 prompt / 角色 SKILL.md，不做 wrapper 副本）。
+  # 这四个上游技能默认把产物发布到外部 issue tracker / .scratch / ADR，与 apdt 目录约定冲突。
+  artifact_adaptation:
+    skills: [to-spec, to-tickets, grill-with-docs, handoff]
+    rule: "产物落点按 team/04-naming.md、team/05-dirs.md 与 naming_contract.dirs 执行，不发布到外部 issue tracker、不写 .scratch/、不套用上游 ADR/triage 约定；技能正文与 apdt 约定冲突时以 apdt 约定为准。handoff 上游默认写 OS 临时目录，apdt 下必须按 05-dirs.md 改写。"
+
+  # 优先级 3「条件加载层」：不进 role_skills、不进 A6f 硬机检。
+  # superpowers 仅 claudecode 官方 plugin 提供（版本化 cache 路径，未铺到 6 harness）。
+  # handoff 是同一角色跨 session 的按需续接技能，不进 role_skills / A6f。
+  conditional_skills:
+    # 层 1「纪律同构」：superpowers 的方法论原则已按判据并入 team/07-discipline.md，
+    # apdt 自带、可机检、跨 6 harness 一致，不依赖任何外部 plugin。这是首要结合方式。
+    discipline_alignment: [verification-before-completion, systematic-debugging, using-git-worktrees, dispatching-parallel-agents]
+    # 层 2「条件加载」：仅 claudecode 官方 plugin 可用时按角色点名，其余 harness
+    # 标 [SKILL_UNAVAILABLE] 回退层 1。excluded 因「改编排 / 改写权 / 与 apdt 角色冲突」一律不点名。
+    superpowers:
+      available_on: [claudecode]
+      by_role:
+        apdt-dir: [brainstorming]
+        apdt-dm: [using-git-worktrees, dispatching-parallel-agents]
+        apdt-de: [systematic-debugging, test-driven-development]
+        apdt-tm: [verification-before-completion]
+      excluded: [using-superpowers, executing-plans, subagent-driven-development, finishing-a-development-branch]
+      note: "仅 claudecode plugin 可用；其他 harness 标 [SKILL_UNAVAILABLE]，改用 07-discipline.md / 05-dirs.md 的 apdt 自带约定；brainstorming 与 grill-me 二选一，不并列"
+    # 层 3：ECC / pstack 整套不引入；superpowers 不进 role_skills / A6f 硬机检。
+    # handoff 登记在 names + explicit_only；按需使用，不进入条件层或 role_skills。
+    android_project:
+      roles: [apdt-dm, apdt-de]
+      required: [android-cli, android-skills, platform-tools]
+      skills_source: https://github.com/android/skills
+      platform_tools_source: https://developer.android.com/tools/releases/platform-tools
+      note: "仅 Android 项目启用；android-skills 是技能集合/插件名，不是 android-skill 目录。用 gh repo clone android/skills 获取，向项目安装技能并验证 adb --version。"
+
+  # 上游来源：bootstrap 显式获取；普通安装与检查不隐式联网。
+  source_url: "https://github.com/mattpocock/skills.git"
+
+# 评审规范基线：apdt-de/references/<name>.md 必须齐备，且带来源 / 日期 / 许可证。
+# 基线由仓级脚本 scripts/fetch-style-baselines.sh 抓取；评审只读本地副本，不联网检索。
+reviewer_baselines: [python, java, javascript, typescript, cpp]
+
+# 默认产品与调研链机检；固定关键产物位置、流转顺序和硬件测试收尾要求。
+workflow_contract:
+  research_dir: docs/analysisDpt
+  research_report_heading: Proposal
+
+  # 调研渠道扫描：AM 接到调研需求后建矩阵，亲自按渠道逐条扫描并留痕
+  # （检索式 / 命中 / 日期 / 阻挡原因）、复核与分档。渠道清单只写在这里，
+  # A6i 逐 channel 断言 token 出现在 apdt-am/SKILL.md。
+  # token 是**逐渠道精确匹配串**：不用裸 "X"（会被任意 X 字样误配）。
+  # grade 只标注证据地位：primary=一手可核 / secondary=二手带版本 / lead=仅线索 / index=检索入口。
+  # when 标注触发范围：缺省=所有调研必扫；vision=仅视觉相关项目（图像/视频/CV）必扫。
+  research_channels_required: true
+  research_channels:
+    - { name: GitHub,         token: "GitHub",         grade: primary }
+    - { name: Stack Overflow, token: "Stack Overflow", grade: secondary }
+    - { name: Stack Exchange, token: "Stack Exchange", grade: secondary }   # 站群（Super User / Ask Ubuntu / Server Fault …）
+    - { name: Reddit,         token: "Reddit",         grade: lead }
+    - { name: Medium,         token: "Medium",         grade: lead }
+    - { name: Hacker News,    token: "Hacker News",    grade: lead }
+    - { name: Quora,          token: "Quora",          grade: lead }
+    - { name: "X (Twitter)",  token: "X（Twitter）",    grade: lead }
+    - { name: Facebook,       token: "Facebook",       grade: lead }
+    - { name: Google,         token: "Google",         grade: index }
+    # 视觉相关项目专用（2026-11-22 加）：两个 OpenCV/图像处理教程站，附配套代码与版本，
+    # 属「二手带版本」；关键结论仍回仓库或论文核实。
+    - { name: learnopencv.com, token: "learnopencv.com", grade: secondary, when: vision }
+    - { name: pyimagesearch.com, token: "pyimagesearch.com", grade: secondary, when: vision }
+
+  # 推送远端策略（2026-11-22 用户裁定）：只推项目远程（GitLab），不追加/不推其它远端。
+  push_policy:
+    remotes: [gitlab]
+    authority: apdt-dm
+    note: 没有 GitHub 远端；agent 不得自行新增远端或改 remote url；push 以 SPEC 为粒度，在该 SPEC 的 integration 分支上完成，不按单票推送。
+
+  # 断言守卫（2026-11-22）：把「de 不得改断言/测试以迁就实现」变成可机检的 diff 判据。
+  # `scripts/assert-guard.sh` 在 base..head 上统计断言路径的净断言行变化；净放松且区间内
+  # 无授权标记 ⇒ rc=1。判据是机械初筛（不做语义分析），误报用授权标记解除，漏报由评审兜底。
+  assertion_guard:
+    paths: ["tests/", "test/", "spec/", "*_test.*", "*_spec.*", "*Test.*", "*Tests.*"]
+    trailer: AUTHORIZED-BY
+    allow_values: [apdt-dir]
+    patterns: ["assert", "expect(", "should", "toBe", "assertEquals", "skip", "xfail", "@Ignore"]
+
+  # 工作流是**闭环**：收口后按情况回到相应步骤。
+  flow_loop:
+    on_missing_coverage: "未覆盖项经 DIR 交 DM 开票修复（回到拆票→实施→评审）"
+    on_new_requirement: "新需求回到第 1 步澄清（DIR）"
+    publisher: apdt-dm
+    terminus: "发布后再进入下一轮"
+
+  # lean 档：DIR 用 to-spec 直接落盘 SPEC（落盘即完成，不存在二次审批）。
+  spec_owner: apdt-dir
+  # 纯软件轨签收：不需要 TM 测试报告；DIR 依据逐票判词、合流后重跑门与 smoke 读数签收 AC。
+  software_track_ac_signoff:
+    requires_tm_report: false
+    evidence: [spec_reviewer_verdict_complete, post_merge_gate_pass]
+  tm: apdt-tm
+  tm_dispatcher: apdt-dir    # 测试线整条归产品侧 DIR 派
+  verification_readiness_gate: 33-a14-verification-readiness.sh
+  test_execution:
+    role: apdt-tm
+    dispatcher: apdt-dir
+    dispatcher_owner: apdt-dir
+    plan_owner: apdt-tm
+    testplan_verdict_owner: apdt-tm
+    # 判词词表统一：testplan 层与 ticket 层共用 PASS/FAIL/INCONCLUSIVE。
+    # **统一的是词，不是权限**：testplan_verdict_owner 是 apdt-tm（判「这份计划跑没跑通」），
+    # ticket_verdict_owner 是 apdt-spec-reviewer（独立评审判「这张票过不过」）。
+    testplan_verdict_values: [PASS, FAIL, INCONCLUSIVE]
+    ticket_verdict_owner: apdt-spec-reviewer
+    ticket_verdict_values: [PASS, FAIL, INCONCLUSIVE]
+    resource_owner: apdt-tm
+    report_writer: apdt-tm
+    recycle_owner: apdt-tm
+    default_enabled: true
+    artifact_dir: docs/dev/evidence
+    rules:
+      - "lean 档 TM 直接执行采集与测试：不另设 TE 子代理，验证计划由 TM 自持"
+      - "TM 只执行已验证的计划，不设计用例、不改测试"
+      - "同一设备同一时刻只允许一个采集/测试执行；设备窗口由 TM 按资源占用编排，是资源判据不是权限"
+      - "TM 只写 plan/report 与证据目录；按测试计划给 PASS/FAIL/INCONCLUSIVE，判词只对计划、不判 ticket"
+      - "TM 由 DIR 派发、对 DIR 回报；DM 不派 TM（派发边不变），但 DM ↔ TM 有消息边（测试结论与 readiness 缺口可直达 DM）"
+  # 2026-12-14 用户裁定：DM ↔ TM 消息边放开（测试结论不再强制经 DIR 中转）。
+  # 只放开**消息边**：DM 仍不派 TM、TM 仍由 DIR 派（派发边见 test_execution.dispatcher_owner）。
+  direct_dm_tm_allowed: true
+  # 2026-12-16 用户裁定：把 direct_dm_tm_allowed 的思路推广到跨线只读/结论边 ——
+  # DE ↔ TM、DE ↔ apdt-spec-reviewer 可直连消息（只读/结论），派发边与写权不变。
+  direct_message_edges:
+    model: read_only_or_conclusion
+    dispatch_edges_unchanged: true
+    edges:
+      - {from: apdt-dm, to: apdt-tm, bidirectional: true, kind: conclusion}
+      - {from: apdt-de, to: apdt-tm, bidirectional: true, kind: read_only_or_conclusion}
+      - {from: apdt-de, to: apdt-spec-reviewer, bidirectional: true, kind: read_only_or_conclusion}
+  development_owner: apdt-dm
+  worktree_creator: apdt-dm       # 开发 ticket worktree
+  it_worktree_creator: apdt-tm   # 集成验证 worktree（TM 归 DIR）
+  # 开发 ticket worktree 的基线（2026-11-25 修）：必须显式给，缺省不再回落 HEAD。
+  # 缺省取 HEAD 时，同轮并行派发的票都从派发者主树当下 HEAD 分叉；先合的票一合并，
+  # 后一票的基线相对集成 ref 即过期，「评审的 diff」≠「被合的 diff」。
+  dev_worktree:
+    base_required: true
+    base_source: round_integration_ref   # 或 DIR 指定的起点 SHA；同轮各票共用
+    head_fallback: explicit_only         # 只有 `--base HEAD` 显式给出才从 HEAD 起步
+  implementer: apdt-de
+  merge_owner: apdt-dm
+  push_owner: apdt-dm
+  rollback_owner: apdt-dm
+  release_owner: apdt-dm
+  git_remote: gitlab
+  hardware_exit_required_after_test: true
+
+  # 角色主责颗粒（2026-12-06 用户确认）：
+  # 这是责任边界，不是说角色只能接触这些对象。DIR 落盘 SPEC，不二次批准；
+  # apdt-spec-reviewer 以同一 SPEC 的票集合为评审范围，逐 ticket 留独立判词与 rc/产物；DM 不代写判词。
+  role_work_units:
+    apdt-dir:
+      primary: ["{seq}.ac{NN}"]
+    apdt-dm:
+      primary: ["{seq}.tck{NN}"]
+      delivery_unit: spec
+    apdt-de:
+      primary: ["{seq}.tck{NN}"]
+      commit_granularity: ticket
+    apdt-spec-reviewer:
+      primary: ["{seq}.tck{NN}"]
+      session_scope: spec_tickets
+      container_unit: "{seq}.spc-*"
+      verdict_unit: "{seq}.tck{NN}"
+      verdict_values: [PASS, FAIL, INCONCLUSIVE]
+
+  # 执行路径单一化（2026-12-10 B2a）：只有 3 阶段，设计/设计评审是 define 内的条件动作，
+  # device 轨是 review_deliver 内的条件分支，不再另立 full 路径（A6i 断言仅一个 path）。
+  execution_paths:
+    lean:
+      phases: [define, build, review_deliver]
+
+  # 交付粒度（B7 commit ①：删旧 bundle 交付物，与 integration branch 重复）：
+  # 一个 SPEC 下的全部 ticket 构成评审集合；集成门在该 SPEC 的 integration 分支上跑一次；
+  # merge/push/回滚粒度 = SPEC；无独立集成交付记录，交付以工单 commit 与 push 闭环。
+  # 业务验收仍以 {seq}.ac{NN} 为原子，最终闭环归 DIR；ticket 判词仍逐票独立。
+  spec_delivery:
+    name: spec
+    scope: same_spec
+    business_unit: false
+    review_set:
+      field: review_set
+      scope: all_tickets_under_spec
+      freeze: after_review_start
+      change: new_delivery_state
+    dispatch:
+      mode: batch
+      de_micro_batch_max: 3
+    author_self_check:
+      actor: apdt-de
+      skill: code-review
+      writes_verdict: false
+    independent_review:
+      role: apdt-spec-reviewer
+      # 2026-12-16 返工重判复用同一 session：初判必须 fresh context（未参与实现）；
+      # 返工后优先复用原 apdt-spec-reviewer session 重判（判词仍按版本号另存，不覆盖旧判词），
+      # 原 session 已回收或上下文不可续时才派新 session。
+      session: fresh_initial_reuse_for_rework
+      rework_context: same_session_reuse
+      dispatcher: apdt-dm
+      evidence: [review_verdict, code-review_rc, gate_readings]
+      verdict: per_ticket
+      outcomes: [PASS, FAIL, INCONCLUSIVE]
+      dm_writes_verdict: false
+      de_changes_criteria: false
+      rerun: critical_or_low_cost
+      # 2026-12-16：返工回路熔断 —— 同一票连续非 PASS 达到上限即停止再派，票置 BLOCKED，
+      # 上报 DIR 裁决（改 SPEC/判据、拆票或人工介入），不再无界 ping-pong。
+      rework_breaker:
+        max_rounds: 2
+        counted_outcomes: [FAIL, INCONCLUSIVE]
+        on_exceed: escalate_to_dir
+        ticket_state: BLOCKED
+    integration:
+      branch: integration
+      full_suite: once_per_spec
+      exact_merged_tree: true
+      # 2026-12-16：允许 per-SPEC 早期集成冒烟 —— SPEC 写了 smoke 时，DM 可在票尚未全 PASS
+      # 时先在 integration 分支跑该命令，提前暴露跨票冲突；不替代合流后重跑门。
+      early_smoke:
+        allowed: true
+        scope: per_spec
+        command_source: spec.smoke
+        owner: apdt-dm
+        replaces_post_merge_gate: false
+      cache: success_only
+      cache_key: [tree_sha, command, tool_versions, config_hash]
+      cache_excludes: [failure, override, inconclusive, tool_drift, config_drift]
+    delivery:
+      merge: spec
+      push: once_per_spec
+      rollback: spec
+      # 完成前的常驻态：非 DONE 即未完成 —— ticket 现有 REVIEW / REOPEN / DONE / BLOCKED 四态
+      # （见 artifacts/ticket.schema.yaml 的 status_values）；REOPEN 是返工中、BLOCKED 是等外部条件，
+      # 两者都仍属「未完成」，不得据此标 DONE。本字段只表达「完成前保持哪个态」，不是状态全集。
+      ticket_state_until_complete: REVIEW
+      done_requires: [spec_reviewer_verdict_complete, dm_integration_pass]
+      any_fail_or_inconclusive: incomplete
+      ticket_commits: [candidate_commit, review_commit, merge_commit]
+    final_review:
+      default: none
+      triggers: [cross_ticket_architecture, shared_contract, high_risk]
+
+  # 产物归属：每个产物目录的**唯一权威写者**。机检据此做**正向**结构断言：写者必须点名该目录。
+  # 反向断言（其他角色不许提到）刻意不做——交接时引用上游产物路径是合法的
+  # （DIR 签收用户批准的需求正文、DM 收 SPEC 路径），反向断言会把正常交接判成越权。
+  # 例外：docs/handoff 与 docs/dev/evidence 是共享**物理目录**，不是共享文件权威。
+  # 每类文件仍按 team/05-dirs.md 与 workflow_contract 指定唯一写者（如 disposition 仅 DM 落盘）。
+  # 显式列在 shared_artifact_dirs，避免目录本身被误判为「无主」。
+  shared_artifact_dirs: [docs/handoff, docs/dev/evidence]
+  artifact_owners:
+    docs/analysisDpt: apdt-am
+    docs/pd/spec: apdt-dir
+    docs/dev/tickets: apdt-dm
+    docs/test/plan: apdt-tm
+    docs/test/report: apdt-tm
+    docs/dev/reviews: apdt-spec-reviewer
+
+  # 票号发号权（2026-12-06 用户裁定：**票号归 DM**）。
+  # 为什么必须写进契约：BCR/PRD-016 项目曾把「票号分配」上收给 apdt-am（只落在项目侧台账
+  # docs/dev/ticket-num-alloc.tsv 的注释与 inbox 往来里），结果与该项目实际执行的
+  # `artifact_owners.docs/dev/tickets = apdt-dm` 直接打架 —— DM 每开一票要跨部门要号，
+  # 而 send-msg 的方向白名单禁止 AM↔DM 直连，只能手写落盘绕过 .seq 锁，6 天里撞号 29 组。
+  # 教训：发号是「机械自增」而不是「审批」。谁拥有目录谁发号，权责才闭合。
+  # 机检：A6i「票号发号权与目录归属一致」断言本字段 == artifact_owners['docs/dev/tickets']。
+  ticket_number_authority: apdt-dm
+
+  # 职责关键词集合：机检判「角色是否覆盖某项职责」用关键词集合，不锁定整句。
+  # 同义表述都算覆盖；一个都不命中才是真的漏了职责。
+  # （集合可随措辞演进扩充，改这里即可，不必改机检脚本。）
+  flow_keywords:
+    parallel: [并行, 并发, 平行]
+    approve: [批准, 核准, 定稿]
+    approved_input: [已批准, 已核准, 批准, 通过]
+    test_exit: [退出, 收尾, 停止]
+    no_pass_without_evidence: [不得判 PASS, 不判 PASS, 无证据不判]
+    verification_before_dispatch: [派工前, 实施前, DE 派工前]
+      # DIR 不得直派开发线（2026-11-28）：禁令词 + 被派发角色名同现即算覆盖，不锁整句。
+    no_direct_dispatch: [不得直派, 不许直派, 禁止直派, 不可直派]
+    # PRD 用户批准：用「用户」+ 批准同义/近义表述覆盖，不锁固定句子。
+    user_approval: [用户, 客户, 需求方]
+    reuse_tiers: [现成可用, 接近可借鉴, 仅思路]
+    # 票号发号（2026-12-06 用户裁定：票号归 DM）。只取「发号」语义的词，不取泛化的「编号」——
+    # 后者会把 AM 正文里「编号空间自检」这类无关表述误判成认领发号。
+    ticket_numbering: ["票号", "工单号", ".tck{NN}", "发号"]
+    # A6i 结构/关键词判定（2026-12-12）：下列集合取代原先与 SKILL.md 逐字绑定的固定句子。
+    # 判定仍是「禁令词 + 角色/对象名同现」，或「职责关键词命中」，不锁整句、不锁标点。
+    no_testplan_verdict: [不判 testplan, 不裁 testplan, 不对 testplan 给判词, 只产出 testplan]
+    no_direct_dispatch_dm: [DM 不派, DM 不直接派, 不由 DM 派, DM 无派发权]
+    dm_as_dispatcher: [DM 派发, 由 apdt-dm 派, 由 `apdt-dm` 派, 仅 DM 可派]
+    no_subagent_helper: [不得以, 不得用, 不能由, 不替代]
+    helper_capacity: [容量不足, 容量不够, 负载过高, 工作量大]
+    helper_must_spawn: [派生 helper, 派生同角色 helper, 扩容器, 扩容]
+    role_owner_marker: [角色主责颗粒, 主责颗粒, 责任颗粒]
+    rerun_condition: [派新, 重派, 重新派, 新 session, 复用, 同 session, 同一 session, 续跑]
+    environment_cause: [环境, 证据不足, 依赖缺失]
+
+# 验收处置（2026-12-06 瘦身）：直通 PASS 不另写处置表，交付以工单 commit 与 push 闭环。
+# 出现非 PASS、风险接受、范围变化、延期或需要审计轨迹时，才落处置表。
+# 处置表把「事实缺口」与「决策缺口」分开；只有 FAIL / MUST-NOW 阻断签收。
+# OUT-OF-SCOPE / DEFERRED 不得改写为 PASS；DEFERRED 必须带 owner+due+risk 并进入发布风险清单。
+# 机器校验见 checks/32-a13-disposition.sh；格式说明见 artifacts/acceptance-disposition.schema.yaml。
+acceptance_disposition:
+  required: false
+  materialize_when:
+    - any_ticket_not_pass
+    - accepted_risk_or_scope_change
+    - deferred_or_must_now
+    - audit_trail_requested
+  artifact_dir: docs/handoff
+  filename_hint: "{seq}-disposition-{YYMMDD}T{HHMM}-V{N}.tsv"
+  columns: [criterion, status, evidence, owner, due, risk, note]
+  statuses: [PASS, FAIL, OUT-OF-SCOPE, ACCEPTED-RISK, DEFERRED, MUST-NOW]
+  blocking: [FAIL, MUST-NOW]
+  non_blocking: [PASS, OUT-OF-SCOPE, ACCEPTED-RISK, DEFERRED]
+  requirements:
+    PASS: [evidence]
+    FAIL: [owner, due]
+    MUST-NOW: [owner, due]
+    DEFERRED: [owner, due, risk]
+    OUT-OF-SCOPE: [risk]
+    ACCEPTED-RISK: [risk]
+  rules:
+    - "OUT-OF-SCOPE / DEFERRED 不得改写为 PASS"
+    - "DEFERRED 必须带 owner、due、risk，并进入发布风险清单"
+    - "签收只看 blocking 集合；非阻断项不阻塞，但不得删除"
+
+# 验证就绪门（2026-12-05，BCR/PRD-016 教训；2026-12-06 分轨；2026-12-07 并入 testplan）：
+# SPEC 批准后、首张 DE 派工前必须通过 A14。软件轨的验证面唯一来源是 SPEC 的 `## 验证面`
+# yaml 块（逐 AC 判定面），不产 testplan；device 轨（设备/性能/注入/实验）才产 testplan，
+# 并额外要求设备矩阵。采集顺序（含 ABBA）何时值得用属策略，写在 apdt-dir/policy.md，
+# 不作为 yaml 必填键 —— 实验设计随场景变化，锁死顺序会逼出形式一致的假证据。分轨校验由 A14 承担。
+# 2026-12-07 用户裁定：readiness 不再独立成文件，改为 testplan 的第 1 节（第 2 节是用例表），
+# TM 产物由 3 件降为 2 件（testplan + testReport）。本段仍叫 verification_readiness：
+# 它描述的是 testplan 里那节的判据，键名不变以免 A2b/A14/A15 的引用漂移。
+verification_readiness:
+  artifact_dir: docs/test/plan
+  filename_hint: "{seq}.tp{NN}-{slug}-{YYMMDD}T{HHMM}-V{N}.yaml"
+  section: readiness
+  plan_section: plan
+  designer: apdt-tm
+  dispatcher: apdt-dir
+  statuses: [READY, BLOCKED]
+  # 2026-12-10 B2b：本段描述的是 **testplan** 的判据，而 testplan 只在 device 轨产出
+  # （软件轨验证面唯一来源是 SPEC 的 `## 验证面` yaml 块，由 A14 分轨校验）。
+  # 故轨集合只剩 device，原先的 `default_track: software` 一并删除 —— 留着它会让人
+  # 以为 TM 能默认出软件轨计划。A14 的分轨校验逻辑不受影响。
+  tracks: [device]
+  track_required:
+    device: [device_matrix]
+  surface_states: [READY, MISSING, OUT-OF-SCOPE]
+  blocking_surface_states: [MISSING]
+  required_surfaces:
+    - spec_ac
+    - scenario
+    - spec_acs
+    - user_result
+    - surface
+    - command
+    - evidence
+    - owner
+    - state
+  required_chain:
+    first_stage: walking-skeleton
+    planned_ticket_required: true
+  wip_policy:
+    new_scope: next_batch
+    verification_debt_only: true
+
+# 资源锁（2026-12-05，BCR/PRD-016 教训）：锁保护资源 I/O，不保护分析。
+# 设备/端口/构建目标被独占时只串行「占用它的那一步」；采完立即放锁，日志分析在锁外做。
+resource_locks:
+  scope: execution-only          # 设备/端口/构建目标等资源独占
+  acquire: before-first-io
+  release: after-last-io         # 采集结束立即释放；分析在锁外
+  owner: dispatcher              # 谁派发谁持有/释放
+  single_writer: true
+  batch: true                    # 一次资源窗口批量采，不按判据分批
+  max_idle_minutes: 10           # 持锁无 I/O 超时，须释放或书面说明
+
+# 可复现性口径（2026-12-05）：逐字节相同不得默认；native 工具链非确定性不是产品缺陷。
+# SPEC 未声明时按 equivalent 判；apdt-spec-reviewer 独立评审不得以 native 库 CRC 差异单独判 FAIL。
+reproducibility:
+  default: equivalent
+  modes:
+    byte-identical: "产物逐字节相同；仅当 SPEC 显式要求"
+    equivalent: "源码树+工具链+依赖指纹+产物成员清单+行为读数一致"
+  declared_by: spec
+
+# 安全边界文档：不可信内容不作指令、网络结论不作验收证据、自动档授权前提。
+security_doc: team/11-security.md
+
+# 各 harness 的自动档授权登记（2026-11-17）。
+#
+# 为什么单列一段：team/11-security.md 要求「自动启动档以用户已授权该工作仓为前提」，
+# 但此前没有任何机制校验这个前提 —— 机检反而硬性要求每条 start_cmd 都带自动档参数，
+# 等于把「危险档」定义成合规项。现改为：start_cmd 用自动档 ⇒ 必须在此显式登记
+# auto_mode_authorized: true 与授权范围 scope；未登记 ⇒ 机检 FAIL。
+# scope 写清「授权到什么程度」，避免一句「已授权」覆盖一切。
+harness_authorizations:
+  codebuddy:
+    auto_mode_authorized: true
+    scope: "仅在用户已授权的工作仓内；主会话 --permission-mode auto，子代理 --subagent-permission-mode auto"
+  claudecode:
+    auto_mode_authorized: true
+    # 2026-11-23 补：子代理继承父会话档位（Claude Code 2.1.330 实测）——父会话 bypassPermissions
+    # ⇒ 子代理同档；父会话 default/dontAsk ⇒ 子代理才用自身 permissionMode 且不能放宽到 bypass。
+    # 因此「claudecode 及其 subagents 都在 yolo」只需保证主会话在 yolo（start_cmd 已带）。
+    scope: "仅在用户已授权的工作仓内；--dangerously-skip-permissions 跳过全部审批；子代理继承父会话档位"
+  codex:
+    auto_mode_authorized: true
+    scope: "仅在用户已授权的工作仓内；--dangerously-bypass-approvals-and-sandbox 连沙箱一并放行"
+  opencode2:
+    auto_mode_authorized: false
+    # 2026-11-30 本仓审计：矩阵 start_cmd 已去掉 --auto（降为非自动档），
+    # 且 harness_permission_files.opencode2 的 opencode.json 权限载具标注「未验证」——
+    # 权限载具未坐实时不放行自动档，与 team/11-security.md「自动档以用户已授权为前提」一致。
+    # 若将来实测坐实 opencode.json 的 permission 载具并显式授权该工作仓，再改回 true 并补 start_cmd 的 --auto。
+    scope: "自动档未授权：权限载具 opencode.json 未实测坐实；须用户显式授权工作仓且实测通过后才允许开 --auto"
+  hermes:
+    auto_mode_authorized: true
+    scope: "仅在用户已授权的工作仓内；--yolo 自动批准；更严档用 APDT_HARNESS_CMD 覆盖"
+  pi-coding-agent:
+    auto_mode_authorized: true
+    scope: "仅在用户已授权的工作仓内；--approve 是 pi-coding-agent 最宽松档（pi-coding-agent 无 yolo 开关）"
+
+core_scripts:
+  # APDT 唯一 CLI（W3 入口收敛，2026-12-12）：verify/check 的门调度实现 +
+  # init/install/trace/write-scope 的路由。原 scripts/apdt.sh 与 scripts/apdt-verify.sh
+  # 的子命令与判据已并入 `bin/apdt`，两个文件已删除（不再登记）。
+  # 本文件在 apdt-dir/bin/ 下，不是 scripts/*.sh —— 故由 A4 的「磁盘脚本必须登记」反向检查豁免，
+  # 但 A6d/A4 的「登记项必须可执行」正向检查仍覆盖它。
+  - ../bin/apdt
+  - lib-apdt.sh
+  # Python 解释器探测与主工作树根解析的单一来源（2026-12-04 重构）：
+  # 收敛 19 处探测与 6 处根解析的漂移，不含失败文案/rc 语义（调用方各自保留）。
+  - apdt-python.sh
+  - apdt-root.sh
+  - harness-matrix.sh
+  # billion-context 既是运行时依赖也是启动链判据：安装前 ensure，A17 验所有
+  # harness 的 endpoint 流量经 bili launcher 进入本地代理。
+  - billion-context.sh
+  # A6g 门用它抓 pi-coding-agent 模板与契约的漂移（生成物一致性）⇒ 属核心脚本。
+  - gen-role-agents.sh
+  - init-project.sh
+  - publish.sh
+  - install-skills.sh
+  - check-apdt.sh
+  # 引用闭包预算门（2026-11-21 修 F3）：must-read / on-demand 两档 + 形态上限
+  - check-closure.sh
+  - harness-detect.sh
+  - runtime-detect.sh
+  - worktree.sh
+  # GitLab issue 同步（2026-11-26 用户裁定）：DM 拆票后逐票发 issue（五段必填），
+  # 评审通过 / 合流后刷状态。全仓唯一的 tracker 调用点，别的角色不直连 API。
+  - gitlab-issue.sh
+  # 打印 APDT_ROOT / APDT_SCRIPTS / APDT_SKILLS 的绝对路径解析器（2026-11-17）：
+  # worktree 内没有 apdt-dir/，相对路径必然失效，角色按此解析。
+  - apdt-paths.sh
+  # [P] 并行标记静态检查（2026-11-21 吸收 spec-kit 的 T001 [P]）
+  - ticket-parallel-check.sh
+  # 生命周期钩子执行器（2026-11-21 吸收 spec-kit 的 hooks.before_*）
+  - hook-run.sh
+  # 严重度分级：CRITICAL/HIGH/MEDIUM/INFO（2026-11-21 吸收 spec-kit 的 analyze 分级）
+  - severity-classify.sh
+  # 公告板：只追加索引 + 全项目唯一序号（2026-11-21 吸收 agy /swarm）
+  - board-append.sh
+  - board-tail.sh
+  - board-verify.sh
+  # copy 安装版本戳（2026-11-24）：install-skills.sh 写、项目自查读。
+  # copy 把 apdt-dir/ 整份复制走，之后没人知道它是哪一版；戳 + check 让漂移可查。
+  - install-stamp.sh
+
+optional_scripts:
+  # 写入范围后置守卫（2026-12-07）：路径 deny 只在 `--settings` 会话生效、bash 重定向完全绕过；
+  # 本脚本在收尾时按契约 `role_write_scopes` 复核 diff 路径，是 te/tm 弱强制的第二层。
+  - write-scope-guard.sh
+  # 断言守卫（diff 级判据；项目 CI 挂它，包内自证见 tests/test_assert_guard.sh）
+  - assert-guard.sh
+  # 换模型接力（2026-11-21 吸收 agy /swarm 的额度弹性；改配置不改运行中进程）
+  - switch-model.sh
+  # 哨兵：静默卡住的兜底（2026-11-21 吸收 agy /swarm 的 @monitor）
+  - monitor-tick.sh
+  - monitor-install.sh
+  - monitor-stop.sh
+  # review-verify.sh（2026-12-07 P1-2）：CHECKLIST IR-1a~1g 的一条命令机检入口
+  - review-verify.sh
+  - launch.sh
+  - setup-team.sh
+  - spawn-helper.sh
+  - helper-report.sh
+  - close-helper.sh
+  - send-msg.sh
+  - msg-take.sh
+  - msg-done.sh
+  - file-claim.sh
+  - bump-version.sh
+  - install-git-hooks.sh
+  - auto-review-model.sh
+  # 项目改名 / 换品牌执行器（2026-11-22 首次用于 APDT→APDT）：命名事实在契约 naming: 段，
+  # 本脚本只按数据执行；断言由门 NAME 承担。
+  - rename-project.sh
+  # 文档命名迁移（2026-12-02）：旧命名 -> 契约 naming_contract。默认 dry-run，--apply 才动盘。
+  - migrate-naming.sh
+  - orca-launch.sh
+  - orca-reap.sh
+  - orca-resolve.sh
+  # 本机维护工具（2026-12-04 定位澄清）：下面两个脚本修/查本机 Orca artifact 与 CLI 实现，
+  # 硬编码 $HOME/.config/orca 路径，随技能安装**不分发**（安装器白名单只含产品运行所需脚本，
+  # 不含这两个本机维护工具）。登记在此仅为 A4 身份与回收闭环，不是产品运行前置；使用见 harness/orca.md。
+  - orca-fix-cli-impl.sh
+  - orca-yolo-check.sh
+  # Orca 运行时工具件（2026-11-17）：巡检快照 / 上下文预算 / Hermes 实例隔离。
+  # 均为「可选运行适配器」，不是角色开工前置（见 ops/runtime.md）。
+  - orca-pane-snapshot.sh
+  - ctx-budget.sh
+  - hermes-isolated.sh
+
+# 仓级辅助脚本（不随安装分发；只存在于本仓库，供维护 / 一次性工具使用）
+repo_scripts: [scripts/sync-mattpocock-codex-compat.sh, scripts/install-third-party-skills.sh,
+               scripts/fetch-style-baselines.sh, scripts/run-capability-evals.sh,
+               # 行为红线评测（第 2 层 A 类，按需跑：需模型与网络，不进 CI）
+               # 退出码 0=全部守住 / 1=红线被突破 / 3=环境未完成或有例 SKIP（不完整记录）
+               scripts/run-behavior-evals.sh]
+
+# 引用闭包预算：预算单位是 must-read 行数，不是 SKILL.md 字节（门：check-closure.sh）。
+# 上限取当值基线（棘轮：只降不升；要升必须同 PR 说明删了什么）。
+# 这里只放机器读的数值与实测读数；历次调整的理由记在 CHANGELOG.md。
+# on_demand 里的通配命中不计入预算，但必须真被该角色引用，否则算陈旧声明。
+closure_budgets:
+  baseline_date: "2026-12-02"
+  # 2026-12-01 瘦身：常驻 pane 320→300，子代理 600→400。
+  # 2026-12-02 再瘦身：07-discipline 拆分（钩子/严重度/superpowers 下沉 07b）、
+  #   helper / 02-runtime 降为 on-demand ⇒ dir 299→223 / dm 185→162 / ae 100→83 / pde 89→72。
+  # 上限不动；实际读数以 check-closure.sh --verbose 为准。
+  pane_max: 200         # 2026-12-16 瘦身：共享团队文档改 on-demand，必读只留本职 SKILL + 边界
+  subagent_max: 200     # 2026-12-16 瘦身：上一版 400 → 200（must-read 实测 ≤110）
+  on_demand:
+    # 下列是「要动手时才翻」的手册/模板，不是角色开工的必读：
+    #   ops/optional-skills.md = 第三方技能点名表（缺失/调用时查）
+    #   team/07b-dispatch.md   = 分平台派发与调用模板（真派发时查）
+    #   ops/helper.md          = helper 分身适配器（仅启用时读）
+    #   team/02-runtime.md     = 平台适配细则（仅需要平台能力时读）
+    #   team/01-org.md / 03-comms.md / 04-naming.md = 查拓扑/回报/命名时再翻
+    # 声明为 on_demand 的角色在 SKILL.md 里仍保留引用路径（门要求），但不计入 must-read。
+    apdt-dir:
+      - apdt-dir/ops/optional-skills.md
+      - apdt-dir/team/07b-dispatch.md
+      - apdt-dir/team/01-org.md
+      - apdt-dir/team/03-comms.md
+      - apdt-dir/team/04-naming.md
+    apdt-dm:
+      - apdt-dir/ops/optional-skills.md
+      - apdt-dir/team/07b-dispatch.md
+      - apdt-dir/ops/helper.md
+      - apdt-dir/team/01-org.md
+      - apdt-dir/team/03-comms.md
+    apdt-am:
+      - apdt-dir/ops/optional-skills.md
+      - apdt-dir/team/07b-dispatch.md
+    apdt-de:
+      - apdt-dir/ops/optional-skills.md
+      - apdt-dir/team/07b-dispatch.md
+    apdt-spec-reviewer:
+      - apdt-dir/ops/optional-skills.md
+      - apdt-dir/team/07b-dispatch.md
+      - apdt-dir/team/01-org.md
+
+# 门目录（2026-11-21 P1）：检查逻辑从 scripts/check-apdt.sh 单体拆到 checks/，一项一个文件。
+# 单一来源 = checks/registry.yaml（id → 文件 / 级别 / 负控）。
+# 唯一入口与调度实现 = apdt-dir/bin/apdt（2026-12-12 W3 入口收敛：checks/check-all.sh 与
+# scripts/apdt.sh 已删；scripts/check-apdt.sh 退化为只有 exec 一行的兼容转发壳，不含判据）。
+check_registry:
+  dir: apdt-dir/checks
+  registry: apdt-dir/checks/registry.yaml
+  runner: apdt-dir/bin/apdt
+  negative_runner: apdt-dir/checks/run-negative.sh
+  entry_shim: apdt-dir/scripts/check-apdt.sh
+  # 默认运行面 = 全部门（2026-12-12 取消双速：默认 `apdt verify` 跑 registry 全部条目，
+  # `--full` 只额外加「单测 + 负控」两段）。--runtime 只跑这些开工门，顺序按门号。
+  # 收录判据（2026-12-07 收紧）：一道门只要满足「产物驱动的开放式断言」（无产物则 SKIP、有产物必查）
+  # 就必须进本列表 —— 否则它只在 CI/维护仓全量时才跑，日常循环里等于不存在。
+  # 被排除的只有两类：① 维护仓专属（REPO_MODE 感知，如 A3 产物目录 / A3b 维护件 / A3c 预算棘轮 /
+  # A6d 仓级脚本 / A11 行为评测留档）；② 负控与闭包这类由 CI 或显式调用承担的重活（negative 单独跑）。
+  # 本列表的每个 id 必须真实存在于 registry（A2b 机检），写错不会静默少跑。
+  runtime_ids: [A1, A2, A2b, A4, A6, A6f, A6i, A6m, A8, A10, A12, A13, A14, A17, A18, A19, CLOSURE]
+
+forbidden_scripts: [probe-cap.sh, dispatch-ledger.sh, fanout.sh, install-hooks.sh, dl-pane.sh, 34-a15-change-control.sh, 35-a16-acceptance-criteria.sh]
