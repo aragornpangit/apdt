@@ -1,75 +1,75 @@
-# ADE 编排适配器：Orca
+# ADE orchestration adapter: Orca
 
-Orca 是编排层（ADE），不是 harness：其中运行的仍是 [`../harness_matrix.yaml`](../harness_matrix.yaml) `harnesses:` 段里的某个 agent CLI。共性见 [`COMMON.md`](COMMON.md)；机器事实见矩阵 `ades.orca`（`kind: ade`）；`runtimes:` 与 `ades:` 是并列两段，herdr 不是 Orca 的衬底；两者是**并列的两个运行平台**，由 `runtime-detect.sh` 判定后二选一。仅在实际使用 Orca 编排时读取本文；本文不改 `harnesses:` 段或 `per_harness` 清单。
+Orca is an orchestration layer (ADE), not a harness: what runs inside it is still one of the agent CLIs in the `harnesses:` section of [`../harness_matrix.yaml`](../harness_matrix.yaml). For the common rules see [`COMMON.md`](COMMON.md); for the machine facts see the matrix's `ades.orca` (`kind: ade`); `runtimes:` and `ades:` are two parallel sections, herdr is not a substrate of Orca, and the two are **two parallel runtime platforms** of which exactly one is chosen after `runtime-detect.sh` decides. Read this page only when you actually use Orca orchestration; it does not change the `harnesses:` section or the `per_harness` list.
 
-## 运行时
+## Runtime
 
-1. `orca serve --no-pairing --json` 起 headless runtime（前台常驻），`orca open --json` 起桌面端；先 `orca status --json` 确认 `runtime.state=ready`。
-2. 未启动时 `status` 报 `stale_bootstrap/disconnected`，`worktree` / `terminal` / `orchestration` 等命令报 `runtime_unavailable`；这是状态问题，不是技能不兼容。
-3. Linux 上裸 `orca` 可能是 GNOME screen reader；可执行文件按当前会话规则选择（`ORCA_CLI_COMMAND` / `orca-ide` / `orca-dev`），不要硬编码。
+1. `orca serve --no-pairing --json` starts the headless runtime (stays in the foreground), and `orca open --json` starts the desktop side; first confirm `runtime.state=ready` with `orca status --json`.
+2. When it is not started, `status` reports `stale_bootstrap/disconnected` and the `worktree` / `terminal` / `orchestration` commands report `runtime_unavailable`; that is a state problem, not a skill incompatibility.
+3. On Linux a bare `orca` may be the GNOME screen reader; pick the executable per the current session's rules (`ORCA_CLI_COMMAND` / `orca-ide` / `orca-dev`) and do not hardcode it.
 
-## 技能
+## Skills
 
-- `install-skills.sh <worktree> --copy --harness all` 铺设 lean 六角色技能（dir/dm/am/de/tm/spec-reviewer）。落点为四处 skills 目录；pi 另加 `.pi/agents/` 一处子代理定义；worktree 内 `check-apdt.sh` 应 `ALL_PASS`。
-- `orca skills installed --json` 列出用户安装的技能（含 apdt-\*，各带 selector id）；项目级 `.agents/skills` 优先于用户级同名技能。
-- `orca skills list/get` 只服务 Orca 自带的版本匹配指南，`skills get apdt-dir` 报 `Unknown skill topic`，不是缺陷。
-- `orca skills share` 会发布外链，需 Settings → Share Skills 与用户显式授权，不作为团队通信默认前提。
-- 终端里的 agent 若无 Skill 工具（如 pi-coding-agent），按 [`pi-coding-agent.md`](pi-coding-agent.md) 降级为直接读取 `SKILL.md`，不要假设斜杠命令可用。
+- `install-skills.sh <worktree> --copy --harness all` lays down the lean six role skills (dir/dm/am/de/tm/spec-reviewer). The landing points are four skills directories; pi additionally gets one subagent definition directory `.pi/agents/`; `check-apdt.sh` inside the worktree should report `ALL_PASS`.
+- `orca skills installed --json` lists the user-installed skills (including apdt-\*, each with a selector id); project-level `.agents/skills` takes precedence over a same-named user-level skill.
+- `orca skills list/get` only serves Orca's own version-matching guide, so `skills get apdt-dir` reports `Unknown skill topic` — that is not a defect.
+- `orca skills share` publishes an external link, needs Settings → Share Skills plus the user's explicit authorization, and is not a prerequisite for team communication by default.
+- If the agent in a terminal has no Skill tool (e.g. pi-coding-agent), degrade to reading `SKILL.md` directly per [`pi-coding-agent.md`](pi-coding-agent.md); do not assume slash commands are available.
 
-## 工作区与派发
+## Workspaces and dispatch (派发)
 
-- 一个实施单元一个 worktree：`orca repo add --path <path>` → `orca worktree create --repo path:<path> --name <name> --setup skip --json`，对应 [`../team/07-discipline.md`](../team/07-discipline.md) 的隔离要求。
-- **启动正名用窗格标题，不用 tab 标题**：`paneTitle` 是人读的**意图锚点**，不是 agent 会话身份；三层识别见下节。在终端区右键「设置标题」→「窗格标题」写入角色名；`tabTitle` 只作展示，**不作为身份或布局判据**。常驻 pane 的 `paneTitle` 必须精确等于 `apdt-dir` / `apdt-dm` / `apdt-am` / `apdt-tm`（当前角色前缀；带旧前缀一律视为命名残留，须在 Orca 桌面端由人改正）。部署是**一个常驻角色一个 pane**（dir/dm/am/tm，按 `paneTitle` 识别；`apdt-tm` 自 2026-12-07 起常驻，简称 TM）；被派发角色（pde/de/ae/te/spec-reviewer）是 subagent，不新建 pane，子代理不改父 pane 标题。
-- `orca agent launch --agent <id> --worktree path:<path> --surface terminal --json` 返回 terminal handle；首轮 prompt 用 `orca terminal send` 注入，不假定启动即接受 prompt。但 `agent launch` 默认不经过矩阵的 `bili` 启动链，不能用于需要 endpoint 代理的常驻 harness 会话。
-- **统一从矩阵启动**：用 `orca-launch.sh <harness> --worktree path:<path>` 起终端；它按矩阵 `start_cmd` 的 `bili <launcher> -- <client>` 下发并登记台账，完成后 `orca-reap.sh` 回收。不要直接 `agent launch` 启动裸客户端绕过 billion-context。
-- **本机已打 Orca 本地补丁**：在 `orcad-artifacts/.../out/cli/index.js` 的 `YW={` 与 `orcad-server.js` 的 `yA={` 后各插入 `pi:"--approve",opencode:"--auto",`，使 `agent launch` 对全部 harness 走 yolo。原文件留 `.bak-apdt-yolo` 备份，`node --check` 通过。**Orca 升级会覆盖，升级后需重打**；生效需重启运行时（`systemctl --user restart orca-serve`），重启会结束当前所有终端。
-- **handle 只归派发者**：创建返回的 handle 仅作当次回执和资源回收凭据，不向上级转交；后续发消息必须重新按 paneTitle(+worktree) 唯一解析，禁止复用台账或上次 handle。
-- **派生终端要回收**：`orca-launch.sh` 写入 `<项目根>/.apdt/orca-terminals.tsv`，`orca-reap.sh [--role <name>] [--list|--dry-run]` 按台账关闭；手工起的终端用 `orca terminal close --terminal <handle>`。规则见 [`../team/07-discipline.md`](../team/07-discipline.md)「派生资源的生命周期」。
-- **投递三步（回执）**：`orca terminal send` 默认**不追加回车**，必须显式 `--enter`；一律用 `orca terminal send --terminal <id> --text '<msg>' --enter --wait-submit 15`，再复核提交回执（见 [`../team/03-comms.md`](../team/03-comms.md)；herdr 侧对应的是 `herdr agent prompt --wait` 拿到 `agent_prompted` + `pane read`，不是敲键盘三步）。`--wait-submit` 只观察已接受的 prompt，超时返回 input-accepted 收据且**不重发**；传输歧义时用返回的 `--retry-request <id>` 原样重发，不要另拼文本。
-- 无依赖单元并行派发用 `orchestration task-create` / `dispatch` / `worker-start`；等待用 `terminal wait --for tui-idle`、`orchestration worker-read` / `ask`，避免无意义轮询。`worker-start` 失败（`selector_not_found` / 无匹配）时按 harness 原生 subagent 重派；**禁止**改用 `terminal create` / `agent launch` 起被派发角色（那是常驻 pane 的启动方式，不是派发方式）。
-- 子代理只向派发者回报：`orchestration reply` / `send` 指向派发者 handle，worker 完成走 `worker_done`；角色间互连仍按 [`../team.md`](../team.md) 禁止。
-- `orchestration task-list` 等命令从 CLI 裸调会报 `no_active_sender_terminal`，需 `--from <自身终端句柄>` 或在 Orca 终端内带 `ORCA_TERMINAL_HANDLE`。
-- 并发上限取矩阵 `harnesses:` 的值与 Orca 当前容量的交集，矩阵不另设 ADE 独立上限。
+- One worktree per implementation unit: `orca repo add --path <path>` → `orca worktree create --repo path:<path> --name <name> --setup skip --json`, matching the isolation requirement in [`../team/07-discipline.md`](../team/07-discipline.md).
+- **Use the pane title to fix the name at launch, not the tab title**: `paneTitle` is the human-readable **intent anchor**, not the agent's session identity; the three-layer identification is in the next section. In the terminal area right-click "Set Title" → "Pane Title" and write the role name; `tabTitle` is display only and is **never a criterion for identity or layout**. A resident pane's `paneTitle` must exactly equal `apdt-dir` / `apdt-dm` / `apdt-am` / `apdt-tm` (with the current role prefix; an old prefix always counts as naming residue and must be corrected by a human in the Orca desktop side). Deployment is **one resident role, one pane** (dir/dm/am/tm, identified by `paneTitle`; `apdt-tm` has been resident since 2026-12-07, abbreviated TM); dispatched roles (pde/de/ae/te/spec-reviewer) are subagents, get no new pane, and a subagent does not change the parent pane's title.
+- `orca agent launch --agent <id> --worktree path:<path> --surface terminal --json` returns a terminal handle; the first-turn prompt is injected with `orca terminal send`, and you must not assume the prompt is accepted just because it launched. But `agent launch` does not go through the matrix's `bili` launch chain by default, so it cannot be used for a resident harness session that needs the endpoint proxy.
+- **Always launch from the matrix**: use `orca-launch.sh <harness> --worktree path:<path>` to start the terminal; it issues the matrix's `start_cmd` `bili <launcher> -- <client>` and registers the ledger, and `orca-reap.sh` reaps afterwards. Do not use `agent launch` directly to start a bare client that bypasses billion-context.
+- **This machine carries a local Orca patch**: `pi:"--approve",opencode:"--auto",` is inserted after `YW={` in `orcad-artifacts/.../out/cli/index.js` and after `yA={` in `orcad-server.js`, so that `agent launch` goes yolo for every harness. The original files keep a `.bak-apdt-yolo` backup, and `node --check` passes. **An Orca upgrade overwrites this, so it must be re-applied after upgrading**; it takes effect only after restarting the runtime (`systemctl --user restart orca-serve`), and the restart ends all current terminals.
+- **The handle belongs only to the dispatcher**: the handle returned at creation is only the receipt for that one time and the credential for reaping resources, and is never passed upwards; later messages must be resolved uniquely again by paneTitle (+worktree), and reusing the ledger or the previous handle is forbidden.
+- **Spawned terminals must be reaped**: `orca-launch.sh` writes `<项目根>/.apdt/orca-terminals.tsv`, and `orca-reap.sh [--role <name>] [--list|--dry-run]` closes them from the ledger; a terminal started by hand is closed with `orca terminal close --terminal <handle>`. The rules are in "Lifecycle of spawned resources" in [`../team/07-discipline.md`](../team/07-discipline.md).
+- **Delivery is three steps (with a receipt)**: `orca terminal send` does **not** append a carriage return by default, so `--enter` must be explicit; always use `orca terminal send --terminal <id> --text '<msg>' --enter --wait-submit 15`, then re-check the submission receipt (see [`../team/03-comms.md`](../team/03-comms.md); the herdr counterpart is `herdr agent prompt --wait` returning `agent_prompted` + `pane read`, not three steps of typing on the keyboard). `--wait-submit` only observes an already-accepted prompt, and on timeout it returns an input-accepted receipt and **does not resend**; when transmission is ambiguous, resend verbatim with the returned `--retry-request <id>` rather than composing new text.
+- For dependency-free units dispatched in parallel use `orchestration task-create` / `dispatch` / `worker-start`; to wait use `terminal wait --for tui-idle`, `orchestration worker-read` / `ask`, avoiding pointless polling. When `worker-start` fails (`selector_not_found` / no match), re-dispatch via the harness's native subagent; it is **forbidden** to start a dispatched role with `terminal create` / `agent launch` (that is how resident panes are launched, not how dispatch works).
+- Subagents report only to their dispatcher: `orchestration reply` / `send` point at the dispatcher's handle, and a finished worker goes through `worker_done`; interconnecting roles remains forbidden per [`../team.md`](../team.md).
+- Commands such as `orchestration task-list` report `no_active_sender_terminal` when called bare from the CLI; they need `--from <own terminal handle>` or to be run inside an Orca terminal with `ORCA_TERMINAL_HANDLE`.
+- The concurrency ceiling is the intersection of the matrix's `harnesses:` values and Orca's current capacity; the matrix sets no separate ADE ceiling.
 
-## 与 herdr 适配器的差异（两平台并列，按 `runtime-detect.sh` 二选一）
+## Differences from the herdr adapter (two parallel platforms, one chosen by `runtime-detect.sh`)
 
-- `send-msg.sh` / `setup-team.sh` 与 `lib-apdt.sh` 的 `apdt_herdr_*` 只在 herdr 运行时可用；Orca 下用本文的 Orca 原生命令替代，不伪造多代理。`msg-done.sh` 只操作文件，两个平台都可用。
-- helper 分身**两个平台都支持**（`spawn-helper.sh` 按 `runtime-detect.sh` 选分支）：orca 侧用 `orca terminal create --title {角色}-helper` 起终端、三步投递、双台账登记，`close-helper.sh` 用 `terminal close` 回收并清注册表行。语义仍见 [`../ops/helper.md`](../ops/helper.md)：非角色、单向回报、四权不移交。
-- Orca 门铃由 `orca terminal send --terminal <id> --text '<msg>' --enter --wait-submit 15` + `orchestration inbox` 承担；herdr 门铃由 `send-msg.sh` + `apdt_pane_by_label` 现查 `label → pane_id` 后走 `herdr agent prompt --wait` 承担（唯一通道，送达判据 `agent_prompted`；不退回敲终端）。两者都发送后按三步复核提交，见 [`../ops/runtime.md`](../ops/runtime.md)。
-- `file-claim.sh` 仍可用于同一 worktree 内多写者协调；跨 worktree 的隔离由 Orca 物理边界保证。
+- `send-msg.sh` / `setup-team.sh` and `apdt_herdr_*` in `lib-apdt.sh` are available only under the herdr runtime; under Orca use the Orca native commands in this page instead, and do not fake multiple agents. `msg-done.sh` only manipulates files and works on both platforms.
+- Helper alter egos are **supported on both platforms** (`spawn-helper.sh` picks the branch per `runtime-detect.sh`): on the orca side, `orca terminal create --title {角色}-helper` starts the terminal, delivery is three steps, and both ledgers are registered; `close-helper.sh` reaps with `terminal close` and clears the registry row. The semantics are still in [`../ops/helper.md`](../ops/helper.md): not a role, one-way reporting, the four powers never transferred.
+- The Orca doorbell is carried by `orca terminal send --terminal <id> --text '<msg>' --enter --wait-submit 15` + `orchestration inbox`; the herdr doorbell is carried by `send-msg.sh` + `apdt_pane_by_label` looking `label → pane_id` up fresh and then going through `herdr agent prompt --wait` (the only channel, delivery criterion `agent_prompted`; no falling back to typing in the terminal). After sending, both re-check the submission in three steps, see [`../ops/runtime.md`](../ops/runtime.md).
+- `file-claim.sh` is still usable for coordinating several writers inside the same worktree; isolation across worktrees is guaranteed by Orca's physical boundary.
 
-## 运行时稳态：寻址、实例隔离、回收（2026-11-16 实测）
+## Runtime steady state: addressing, instance isolation, reaping (measured 2026-11-16)
 
-> 本节只写 Orca 运行时纪律，不改 `harnesses:` 段与任何判据。逐条对应本机一手实测。
+> This section only states Orca runtime discipline and changes neither the `harnesses:` section nor any criterion. Each item corresponds to a first-hand measurement on this machine.
 
-1. **一角色一 harness，中途不换**：换 harness ＝ 换进程，上下文只能靠自述延续，且 `agentIdentity` 会滞后（曾报 `None`）。要换档就新起 pane 派新角色，不在原 pane 里重启换 CLI。
-2. **发送前实时解析，禁止缓存 handle**：`ORCA_TERMINAL_HANDLE` 会随 pane 重启失效；每次 `terminal send` / orchestration 发送前都用 `orca-resolve.sh <paneName> [worktree名]` 重新查询。`ORCA_PANE_KEY` 只是 pane 坐标，供 places 关联，不是发送地址。
-   - 台账 `.apdt/orca-terminals.tsv` 只记录资源所有权供 `orca-reap.sh` 回收，发送逻辑不得读取它寻址。
-   - `agentIdentity` 会滞后，不作意图、寻址或会话身份键。
-3. **命名仍走 `paneTitle`**：`rename` 只改 tab 标题；`set-pane-title` 在 headless 下需要桌面端。名称由人在 UI 设置，脚本只读；重设也由人做。
-4. **`orca agent hooks status` 的 `Cannot find module './impl/format'` 已修，升级后会复发**：
-   根因是 orca 1.4.237 的 `out/cli/index.js` 内联了 jsonc-parser 主模块，但 UMD 分支仍 `require("./impl/format")`，
-   而 bundle 未含 `impl/*` 四个子模块。修法＝把本机 `jsonc-parser`（3.x，UMD 版）的
-   `impl/{format,edit,scanner,parser,string-intern}.js` 复制到 `<artifact>/out/cli/impl/`。
-   脚本：`scripts/orca-fix-cli-impl.sh`（幂等；`--check` 只判定）。**每次 orca 升级后跑一次**，
-   否则 hooks 子系统静默不可用。未修前不得用 hooks 判活，改用 `terminal list --json` 的 `connected`／`agentIdentity`。
-5. **Hermes 实例隔离**：本机 gateway 与 agent 共用默认 `~/.hermes`（含 `memory/`、`skills/`、`state.db`），已发生互相覆盖。
-   多实例必须各设 `HERMES_HOME`，技能用副本而非共享软链。
-6. **裸 shell 及时回收**：`identity=None` 且无前台进程的 pane 属残留，用 `orca terminal close --terminal <handle>` 关；
-   关前先 `orca terminal read` 看前台，避免误杀正在跑的命令。
-7. **一个证据目录同时只允许一个写者**：同桶并发写会互相覆盖（2026-11-16 135 实测：两路同时跑同一 `raw/`，
-   窗口时刻非单调、读数不可采信）。跨角色共桶时按路分桶或先取锁。
-8. **长回执落盘、终端只回指针**：回执超一屏必写 `<role>-reply-<ts>.md`，终端回路径＋三行结论；关键结论回写仓内证据桶，`/tmp` 件会丢。
+1. **One role, one harness, no switching midway**: switching harness = switching process, the context can only continue through self-description, and `agentIdentity` lags (it once reported `None`). To change tier, start a new pane and dispatch a new role; do not restart and swap the CLI inside the original pane.
+2. **Resolve in real time before sending; caching handles is forbidden**: `ORCA_TERMINAL_HANDLE` becomes invalid when a pane restarts; before every `terminal send` / orchestration send, query again with `orca-resolve.sh <paneName> [worktree名]`. `ORCA_PANE_KEY` is only the pane coordinate used for places correlation, not a sending address.
+   - The ledger `.apdt/orca-terminals.tsv` only records resource ownership for `orca-reap.sh` to reap; the sending logic must not read it for addressing.
+   - `agentIdentity` lags and is not used as an intent, addressing or session-identity key.
+3. **Naming still goes through `paneTitle`**: `rename` only changes the tab title; `set-pane-title` needs the desktop side under headless. The name is set by a human in the UI and only read by scripts; resetting it is also done by a human.
+4. **The `Cannot find module './impl/format'` from `orca agent hooks status` is fixed but recurs after an upgrade**:
+   The root cause is that orca 1.4.237's `out/cli/index.js` inlined the jsonc-parser main module while the UMD branch still does `require("./impl/format")`,
+   and the bundle does not include the four `impl/*` submodules. The fix is to copy this machine's `jsonc-parser` (3.x, UMD build)
+   `impl/{format,edit,scanner,parser,string-intern}.js` into `<artifact>/out/cli/impl/`.
+   Script: `scripts/orca-fix-cli-impl.sh` (idempotent; `--check` only decides). **Run it once after every orca upgrade**,
+   otherwise the hooks subsystem is silently unavailable. Before it is fixed, do not use hooks to judge liveness; use `connected`／`agentIdentity` from `terminal list --json` instead.
+5. **Hermes instance isolation**: on this machine the gateway and the agent share the default `~/.hermes` (including `memory/`, `skills/`, `state.db`), and they have already overwritten each other.
+   Multiple instances must each set `HERMES_HOME`, and skills should be copies rather than shared symlinks.
+6. **Reap bare shells promptly**: a pane with `identity=None` and no foreground process is residue; close it with `orca terminal close --terminal <handle>`,
+   but first run `orca terminal read` to look at the foreground so you do not kill a running command by mistake.
+7. **Only one writer at a time per evidence directory**: concurrent writes into the same bucket overwrite each other (measured on 2026-11-16 with 135: two paths running the same `raw/` at once
+   gave non-monotonic window timestamps and unreadable readings). When roles share a bucket, split it per path or take a lock first.
+8. **Long receipts go to disk, the terminal only gets a pointer**: a receipt longer than one screen must be written to `<role>-reply-<ts>.md`, and the terminal gets the path plus three lines of conclusion; key conclusions are written back into the repo's evidence bucket, since `/tmp` artifacts get lost.
 
-## Orca 三层识别：意图、寻址、身份（不得合并）
+## Orca's three identification layers: intent, addressing, identity (never merged)
 
-识别链固定为 **paneName（`paneTitle`）→ terminalHandle → agent**：pane 名是入口，handle 只用于一次寻址，agent 身份用 `orcaSessionId` 校验；**tab 不参与识别**。
+The identification chain is fixed as **paneName (`paneTitle`) → terminalHandle → agent**: the pane name is the entry point, the handle is used for a single addressing, and agent identity is verified with `orcaSessionId`; **tabs take no part in identification**.
 
-| 层 | 字段 | 唯一职责 | 纪律 |
+| Layer | Field | Sole responsibility | Discipline |
 |---|---|---|---|
-| 意图层 | paneName（实际字段 `paneTitle`，可带 worktree） | 人读锚点，表达要找哪个 pane | 每次现查、精确匹配，命中数必须 ==1；撞名/缺失即停 |
-| 寻址层 | terminal `handle` | 本次 `terminal send` 的真实地址 | 每次发送前重解析；禁止台账、环境变量或上次 handle 缓存 |
-| 身份层 | `orcaSessionId` | 判断是否同一 agent 会话 | 用 `orca agent show <id> --json` 的 places 与 paneKey 关联；不能用名称或 handle 顶替 |
+| Intent layer | paneName (the actual field is `paneTitle`, may carry a worktree) | The human-readable anchor expressing which pane you are looking for | Looked up fresh every time, exact match, hit count must be ==1; stop on a collision or a miss |
+| Addressing layer | terminal `handle` | The real address for this `terminal send` | Re-resolve before every send; caching in the ledger, in environment variables or from the previous handle is forbidden |
+| Identity layer | `orcaSessionId` | Deciding whether it is the same agent session | Correlate via the places and paneKey from `orca agent show <id> --json`; a name or a handle cannot stand in for it |
 
 ```bash
 bash apdt-dir/scripts/orca-resolve.sh apdt-am [worktree名]
@@ -78,30 +78,30 @@ bash apdt-dir/scripts/orca-resolve.sh apdt-am [worktree名] --expect-session <or
 # 额外验证会话未变化，且 agent show places 含当前 tabId:leafId
 ```
 
-- 可选 worktree 过滤通过 `orca terminal list --worktree name:<名> --json` 缩小范围，零命中不得退回全量；不过滤时跨 worktree 撞名同样失败。
-- resolver 默认只依赖 terminal list，不把“寻址成功”冒充“会话身份已验证”。需要连续性时必须用 `--expect-session`，当前 session 缺失、变化、agent show 失败或 places 不含当前 pane 都停止。
-- pane 重启可改变 handle；同名 pane 可换了 agent；同一 agent 也可能跨 pane。只有 orcaSessionId 与 places 能回答会话身份问题。
-- `title` / `tabTitle` 是展示线索，`agentIdentity` 会滞后，`PANE_KEY` 只是坐标；三者均不替代三层字段。
-- chat 会话没有 terminal handle，不能走 terminal resolver；其 session 在 `paneKey` 的 `structured-agent-session-<id>` 前缀中，另按 chat 命令处理。
-- 派生台账只用于资源回收；`send-msg.sh` 每次发送都调用 resolver，解析失败时消息可留 inbox，但返回非零且不得调用 terminal send。
+- The optional worktree filter narrows the range via `orca terminal list --worktree name:<名> --json`, and zero hits must not fall back to the full set; without the filter, a collision across worktrees fails just the same.
+- The resolver by default depends only on terminal list and does not pass off "addressing succeeded" as "session identity verified". When continuity is needed you must use `--expect-session`, and stop if the current session is missing or changed, if agent show fails, or if places does not contain the current pane.
+- A pane restart can change the handle; a same-named pane may have a different agent; the same agent may also span panes. Only orcaSessionId and places can answer the session-identity question.
+- `title` / `tabTitle` are display hints, `agentIdentity` lags, and `PANE_KEY` is only a coordinate; none of the three substitutes for the three-layer fields.
+- A chat session has no terminal handle and cannot go through the terminal resolver; its session lives under the `structured-agent-session-<id>` prefix of `paneKey` and is handled with the chat commands instead.
+- The spawn ledger is used only for resource reaping; `send-msg.sh` calls the resolver on every send, and when resolution fails the message may stay in the inbox (收件箱), but it returns non-zero and must not call terminal send.
 
-## 工具件（2026-11-17 落地，逐条可跑）
+## Tooling (landed 2026-11-17, every row runnable)
 
-| 脚本 | 干什么 | 用法 | 何时跑 |
+| Script | What it does | Usage | When to run |
 |---|---|---|---|
-| `scripts/orca-resolve.sh` | paneTitle(+worktree) 唯一现查；输出当次 handle；可选 orcaSessionId/places 校验 | `<paneName> [worktree] [--expect-session <id>]` | **每次 Orca 发送前**；禁止缓存结果 |
-| `scripts/orca-yolo-check.sh`（本机维护工具，不随安装分发） | 查两侧 artifact 的本地补丁是否还在（CLI 需 `impl/*`；daemon 需 `pi:"--approve"`） | `bash orca-yolo-check.sh [--fix]` | **每次 `orca --version` 变化后**；rc≠0 即补丁被升级覆盖 |
-| `scripts/orca-fix-cli-impl.sh`（本机维护工具，不随安装分发） | 补 `out/cli/impl/*`（幂等） | `--check` 只判定 | hooks 报 `Cannot find module './impl/format'` 时 |
-| `scripts/orca-pane-snapshot.sh` | 落 `handle / pane_key / identity / connected / title` 快照到 `.apdt/` | `--print` 只看不落 | **派单前后各一次**（事后回答"当时那个 pane 是谁"） |
-| `scripts/ctx-budget.sh` | 上下文预算预警 | `--json`／`--quiet`（可挂 hook） | 长会话每完成一个交付单元后 |
-| `scripts/hermes-isolated.sh` | 每实例独立 `HERMES_HOME`（技能用副本） | `<名> --dry-run` 先看 | 起 hermes agent 实例时 |
+| `scripts/orca-resolve.sh` | Unique fresh lookup by paneTitle(+worktree); outputs the current handle; optional orcaSessionId/places verification | `<paneName> [worktree] [--expect-session <id>]` | **Before every Orca send**; caching the result is forbidden |
+| `scripts/orca-yolo-check.sh` (local maintenance tool, not shipped with the install) | Checks whether the local patches on both artifacts are still there (the CLI needs `impl/*`; the daemon needs `pi:"--approve"`) | `bash orca-yolo-check.sh [--fix]` | **After every change of `orca --version`**; rc≠0 means an upgrade overwrote the patch |
+| `scripts/orca-fix-cli-impl.sh` (local maintenance tool, not shipped with the install) | Fills in `out/cli/impl/*` (idempotent) | `--check` only decides | When hooks report `Cannot find module './impl/format'` |
+| `scripts/orca-pane-snapshot.sh` | Drops a `handle / pane_key / identity / connected / title` snapshot into `.apdt/` | `--print` only looks, writes nothing | **Once before and once after dispatching** (to answer "who was that pane at the time" afterwards) |
+| `scripts/ctx-budget.sh` | Context budget early warning | `--json`／`--quiet` (can be hooked) | After each delivery unit completes in a long session |
+| `scripts/hermes-isolated.sh` | A separate `HERMES_HOME` per instance (skills as copies) | `<名> --dry-run` to look first | When starting a hermes agent instance |
 
-**两条实测口径（别按直觉读）**：
+**Two measured conventions (do not read them by intuition)**:
 
-1. **本机有两个 artifact，各有各的消费者**：`orca` 启动器指向 `<artifact>/out/cli/index.js`（CLI 侧，需要 `impl/*`），
-   daemon 进程的 `--app-version`／`--entry-path` 指向**另一个** artifact（daemon 侧，需要 `pi:"--approve"`）。
-   实测 CLI→`…repair-1`（有 impl、无 yolo）、daemon→`0.1.0+033018f7660d`（有 yolo、无 impl）。
-   ⇒ **只查"最新那个 artifact"会漏判**，必须按角色分别查（`orca-yolo-check.sh` 已按此实现）。
-2. **上下文预算不能量整份 jsonl**：日志保留全部历史（含已被压缩掉的部分），实测整文件 9.4 MB 而当前窗口仅 0.45 MB
-   ⇒ 用整文件会把 110K 读成 3M。`ctx-budget.sh` 以最近一次 `"type":"session-meta"` 压缩点为界只量其后字节，
-   并在输出里标明基准；token 仍是区间估算（bytes/4 … bytes/2.5），**不是精确值**。
+1. **This machine has two artifacts, each with its own consumer**: the `orca` launcher points at `<artifact>/out/cli/index.js` (the CLI side, needs `impl/*`),
+   while the daemon process's `--app-version`／`--entry-path` point at **another** artifact (the daemon side, needs `pi:"--approve"`).
+   Measured: CLI→`…repair-1` (has impl, no yolo), daemon→`0.1.0+033018f7660d` (has yolo, no impl).
+   ⇒ **Checking only "the newest artifact" misses cases**; you must check each by role (`orca-yolo-check.sh` is implemented this way).
+2. **The context budget cannot be measured over the whole jsonl**: the log keeps the entire history (including what has already been compacted), and the whole file measured 9.4 MB while the current window was only 0.45 MB
+   ⇒ using the whole file reads 110K as 3M. `ctx-budget.sh` measures only the bytes after the most recent `"type":"session-meta"` compaction point
+   and marks that baseline in its output; the token figure is still a range estimate (bytes/4 … bytes/2.5), **not an exact value**.

@@ -1,0 +1,69 @@
+%% apdt — dispatch, reporting and closeout sequence
+%% Source of truth: apdt-dir/team/07b-dispatch.md, apdt-dir/team/03-comms.md,
+%% apdt-dir/ops/comms.md, apdt-dir/team/06-workflow.md
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant DIR as apdt-dir (pane)
+  participant AM as apdt-am (pane)
+  participant TM as apdt-tm (pane)
+  participant DM as apdt-dm (pane)
+  participant DE as apdt-de{1..N} (subagent)
+  participant RV as apdt-spec-reviewer (subagent)
+
+  U->>DIR: goal, scope, acceptance wording
+  DIR->>U: draft AC, one item at a time
+  U-->>DIR: approved requirement text
+
+  opt research needed
+    DIR->>AM: dispatch with need summary, allowed sources, time window
+    AM-->>DIR: single research report with Proposal, per-channel evidence trail
+  end
+
+  DIR->>DIR: write SPEC with to-spec (final on write)
+  DIR->>TM: dispatch readiness design
+  TM-->>DIR: readiness surface derived from the SPEC verification section
+  Note over DIR,TM: A14 runs before the first apdt-de dispatch
+
+  DIR->>DM: dispatch the approved SPEC
+  DM->>DM: to-tickets, one worktree per ticket with explicit --base
+
+  loop per ticket, parallel when independent
+    DM->>DE: dispatch ticket (goal, inputs, boundaries, criteria, verification, report shape)
+    DE->>DE: implement, tdd red-green, code-review author self-check, one commit
+    DE-->>DM: branch, commit SHA, changed files, criteria readings, open items
+    Note over DE,RV: read-only evidence and verdict messages may flow directly — no dispatch, no write authority
+  end
+
+  DM->>RV: dispatch review_set = all tickets of the SPEC, fresh context
+  RV-->>DM: per-ticket PASS / FAIL / INCONCLUSIVE written to docs/dev/reviews
+
+  alt any ticket not PASS
+    DM->>DM: check environment and evidence first
+    DM->>DE: dispatch fix on the same worktree and branch
+    DE-->>DM: ticket REOPEN → REVIEW with new candidate_commit
+    DM->>RV: re-judge, reusing the same session (same-session, reused_from)
+    RV-->>DM: new verdict version, old verdict kept
+    Note over DM,DIR: two rounds of FAIL / INCONCLUSIVE on one ticket → BLOCKED, escalate to apdt-dir
+  else all tickets PASS
+    opt final review triggered (cross-ticket architecture, shared contract, high risk)
+      DM->>RV: fresh session, full main...integration diff plus SPEC
+      RV-->>DM: architecture consistency, duplicate implementation, AC coverage
+    end
+    DM->>DM: ② merge once on the integration branch
+    DM->>DM: ③ re-run apdt verify --full plus the SPEC smoke command on the merged tree
+    Note over DM: any FAIL blocks the push — rollback is one of the four powers and is never automatic
+    DM->>DM: ④ single push to the GitLab remote, tickets REVIEW → DONE
+  end
+
+  alt software track
+    DM-->>DIR: per-ticket verdicts complete, post-merge gates green
+    DIR->>U: sign off each AC (no apdt-tm report required)
+  else device track
+    DIR->>TM: dispatch the READY test plan
+    TM->>TM: allocate device window and evidence directory, capture directly
+    TM-->>DIR: test report with evidence paths
+    DIR->>U: sign off each AC after the report
+  end
+
+  Note over DIR,DM: Reporting always goes back to the dispatcher — inbox direction is enforced by send-msg.sh and sequence numbers are checked by A18.

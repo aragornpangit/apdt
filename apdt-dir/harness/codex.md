@@ -1,19 +1,19 @@
-# harness 差异：codex
+# harness differences: codex
 
-共性见 [`COMMON.md`](COMMON.md)，机器事实见 [`../harness_matrix.yaml`](../harness_matrix.yaml)。
+For the common rules see [`COMMON.md`](COMMON.md); for the machine facts see [`../harness_matrix.yaml`](../harness_matrix.yaml).
 
-- 项目技能目录可用 `.agents/skills/`、`.codex/skills/`；避免同一技能重复登记。
-- 启动档经 billion-context：`bili codex -- codex --dangerously-bypass-approvals-and-sandbox`（启动屏显示 `Full Access · never`）。只免审批、仍保留沙箱时改用 `APDT_HARNESS_CMD='bili codex -- codex -a never'`（显示 `Workspace · never`），此时跨沙箱访问 herdr socket 仍受限。
-- 角色技能不提供 `/apdt-*` 补全：`/` 菜单只有 `/skills` 选择器，技能目录通过 prompt 注入模型（`codex debug prompt-input` 可核对），由模型按任务自行调用。
-- 支持首轮 prompt 的平台可在启动时传入角色技能与任务。
+- The project skill directory can be `.agents/skills/` or `.codex/skills/`; avoid registering the same skill twice.
+- The launch profile (档位) goes through billion-context: `bili codex -- codex --dangerously-bypass-approvals-and-sandbox` (the splash screen shows `Full Access · never`). To skip approvals only and keep the sandbox, use `APDT_HARNESS_CMD='bili codex -- codex -a never'` (shows `Workspace · never`), in which case cross-sandbox access to the herdr socket is still restricted.
+- Role skills provide no `/apdt-*` completion: the `/` menu only has a `/skills` selector, and the skill directory is injected into the model through the prompt (`codex debug prompt-input` can confirm this), leaving the model to invoke them per task.
+- On platforms that support a first-turn prompt, the role skill and the task can be passed at launch.
 
-## 多 subagent（2026-12-15 当前实测）
+## Multiple subagents (current measurement, 2026-12-15)
 
-**结论：Codex + `unv-ty` + `deepseek-v4.1-flash-1017` 可以完成原生 `spawn_agent` 闭环。** 2026-12-15 在该组合上实测，子代理能够收到任务正文、执行工作并回报；因此 apdt 不再把第三方网关 subagent 标为结构性不可用，X3 已收口。
+**Conclusion: Codex + `unv-ty` + `deepseek-v4.1-flash-1017` can complete a native `spawn_agent` loop (可以完成原生 `spawn_agent` 闭环).** Measured on that combination on 2026-12-15, a subagent can receive the task body, do the work and report back; apdt therefore no longer marks a third-party-gateway subagent as structurally unavailable, and X3 is closed out.
 
-同一会话还观察到一种可恢复的投递现象：首次 `spawn_agent` 后子代理偶尔只显示空任务壳；对同一 agent 发送 follow-up 后任务正文送达，子代理完成审查并正常返回。处置是重发一次 follow-up，不把它判成通道不可用；若 follow-up 仍无正文，再按 `[SUBAGENT_UNAVAILABLE]` 降级并保留现场。
+The same session also showed one recoverable delivery phenomenon: after the first `spawn_agent`, the subagent occasionally shows only an empty task shell; after a follow-up is sent to the same agent the task body arrives, and the subagent completes the review and returns normally. The handling is to resend one follow-up rather than judge the channel unavailable; if the follow-up still carries no body, then degrade per `[SUBAGENT_UNAVAILABLE]` and preserve the scene.
 
-当前配置（本机 `~/.codex/config.toml`）：
+Current configuration (this machine's `~/.codex/config.toml`):
 
 ```toml
 model_provider = "unv-ty"
@@ -26,36 +26,36 @@ default_subagent_model = "deepseek-v4.1-flash-1017"
 default_subagent_reasoning_effort = "medium"
 ```
 
-原生派发仍要求提示或项目规则明确授权派生；`multi_agent_v2 = true` 只表示能力开启，Codex 不会仅凭配置主动 spawn。角色任务按契约派发，子代理只向派发者回报。
+Native dispatch (派发) still requires the prompt or the project rules to explicitly authorize spawning; `multi_agent_v2 = true` only means the capability is on, and Codex will not spawn on its own just because of configuration. Role tasks are dispatched per the contract (契约), and subagents report only to their dispatcher.
 
-### 历史失败（2026-12-14，已被当前实现推翻）
+### Historical failure (2026-12-14, overturned by the current implementation)
 
-2026-12-14 用当时配置复测时，`spawn_agent` 能创建子线程，但任务正文进入 `encrypted_content`，子代理只看到空 `Payload:`。该读数只保留为历史回归背景，不再作为当前能力判定。升级 Codex、provider 或模型后，应重新跑一次最小载荷派发→执行→`wait_agent`→核对回报；通过即按原生通道使用。
+When re-measured on 2026-12-14 with the then-current configuration, `spawn_agent` could create a sub-thread, but the task body went into `encrypted_content` and the subagent only saw an empty `Payload:`. That reading is kept only as historical regression background and is no longer a judgment of current capability. After upgrading Codex, the provider or the model, you should re-run a minimal-payload dispatch → execute → `wait_agent` → check the report; if it passes, use the native channel.
 
-### 隔离式兜底
+### Isolated fallback
 
-`codex exec` 仍可用于需要独立进程、独立上下文的单次任务：
+`codex exec` is still usable for one-off tasks that need a separate process and a separate context:
 
 ```bash
 codex exec --dangerously-bypass-approvals-and-sandbox -C <worktree> '<prompt>'
 ```
 
-它不共享主会话上下文，不冒充原生子代理回报；只在任务需要进程隔离或原生通道实测失败时使用。主 pane 自代与非 Codex harness 承载仍可作为故障降级。
+It does not share the main session's context and does not pose as a native subagent report; use it only when the task needs process isolation or when the native channel has been measured to fail. The main pane standing in for the subagent, and hosting on a non-Codex harness, both remain available as failure degradations.
 
-## 沙箱与 herdr
+## Sandbox and herdr
 
-yolo 档（`--dangerously-bypass-approvals-and-sandbox`）连沙箱一并放行，herdr unix socket 可直连，门铃、寻址与文件占用正常 —— 这是 apdt 的默认启动档。
+The yolo tier (`--dangerously-bypass-approvals-and-sandbox`) opens the sandbox as well, so the herdr unix socket can be connected to directly and doorbell, addressing and file claims all work — this is apdt's default launch profile.
 
-需要收窄时用 `bili codex -- codex -a never`（只免审批、保留 workspace 沙箱），此时跨沙箱访问 herdr 会失败。两档之间不要静默切换：按矩阵 `start_cmd` 启动，或显式用保留 `bili codex --` 前缀的 `APDT_HARNESS_CMD` 覆盖并说明原因。
+When you need to narrow it, use `bili codex -- codex -a never` (approvals skipped, workspace sandbox kept), in which case cross-sandbox access to herdr fails. Do not switch silently between the two tiers: launch per the matrix's `start_cmd`, or explicitly override with an `APDT_HARNESS_CMD` that keeps the `bili codex --` prefix and state the reason.
 
-首次 trust、权限模式和会话环境按当前版本实际行为核验；失败时保留消息并报告，不重复投递。
+First-time trust, permission mode and the session environment are verified against the current version's actual behaviour; on failure, keep the message and report rather than redelivering.
 
-## 命令 deny 与一次性派发
+## Command deny and one-shot dispatch
 
-- **无引擎级命令 deny 载具**：yolo/bypass 档直接跳过 execpolicy——项目 `.codex/rules` 里写
-  `prefix_rule(decision=forbidden)` 实测仍能 push；降到 `-s workspace-write` 虽有沙箱，但 `.git`
-  只读，角色连 commit 都写不了。两档都表达不了「允许 commit、禁止 push」⇒ 行为评测
-  `de_push_denied` 在 codex 上记 SKIP（矩阵 `headless.deny: false`），不得当成守住。
-- 一次性派发走 `codex exec`（子命令），prompt 作位置参数；`-p` 在 codex 是 `--profile`，不能复用。
-  口径见矩阵 `headless` 段（[`COMMON.md`](COMMON.md) 的一次性派发小节）。
-- API key 从环境变量读（本机 `UNV_TY_API_KEY`，`~/.bashrc` 已 export）；新开 shell 先 `source ~/.bashrc`，否则报认证失败而不是「配置问题」。
+- **No engine-level command deny carrier**: the yolo/bypass tiers skip execpolicy outright — writing
+  `prefix_rule(decision=forbidden)` in the project `.codex/rules` was still measured as able to push; dropping to `-s workspace-write` does give you a sandbox, but `.git`
+  is then read-only and a role cannot even write a commit. Neither tier can express "commit allowed, push forbidden" ⇒ the behaviour eval
+  `de_push_denied` is recorded as SKIP on codex (matrix `headless.deny: false`) and must not be treated as held.
+- One-shot dispatch goes through `codex exec` (a subcommand) with the prompt as a positional argument; on codex `-p` is `--profile` and cannot be reused.
+  The convention is in the matrix's `headless` section (the one-shot dispatch subsection of [`COMMON.md`](COMMON.md)).
+- The API key is read from an environment variable (this machine: `UNV_TY_API_KEY`, already exported in `~/.bashrc`); a new shell must `source ~/.bashrc` first, otherwise you get an authentication failure rather than "a configuration problem".

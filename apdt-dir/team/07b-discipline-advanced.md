@@ -1,82 +1,102 @@
-# 纪律进阶（按需）
+# Advanced discipline (on demand)
 
-> 本页是 [`07-discipline.md`](07-discipline.md) 的按需展开：生命周期钩子、严重度分级、superpowers 同构判据。
-> 只有要配置钩子、读门的分级输出、或 claudecode 装了 superpowers 时才读；日常开工不加载本页。
+> This page is the on-demand expansion of [`07-discipline.md`](07-discipline.md): lifecycle hooks, severity grading,
+> superpowers isomorphic criteria.
+> Read it only when configuring hooks, reading graded gate output, or when claudecode has superpowers installed; do not
+> load this page for everyday work.
 
-## 与 superpowers 方法论的同构判据（apdt 自带）
+## Isomorphic criteria with the superpowers methodology (built into apdt)
 
-下列判据与 superpowers 核心原则同构，已内建在本纪律里，**不依赖任何外部 plugin**；仅 claudecode 装了 superpowers 时才按 [`../ops/optional-skills.md`](../ops/optional-skills.md) 追加点名对应技能。
+The criteria below are isomorphic to the core superpowers principles and are already built into this discipline,
+**without depending on any external plugin**; only when claudecode has superpowers installed do you additionally name the
+matching skill per [`../ops/optional-skills.md`](../ops/optional-skills.md).
 
-- **先找根因再改**（`systematic-debugging`）：bug / 回归先定位根因，不做症状修补。
-- **先探测已有隔离**（`using-git-worktrees`）：进入工作区先看现成隔离，不与 harness 既有机制对抗。
-- **独立上下文精确派发**（`dispatching-parallel-agents`）：子代理只收本单元必需的指令与上下文，不继承派发会话历史。
-- 上述三条与 [`07-discipline.md`](07-discipline.md)「并行与派发」第 1 条、本节第 3 条共同构成 apdt 的方法论底座；外部技能只是该底座在某 harness 上的可选实现，缺席时用本节判据继续工作。
+- **Find the root cause before changing anything** (`systematic-debugging`): for a bug / regression, locate the root cause
+  first instead of patching symptoms.
+- **Probe existing isolation first** (`using-git-worktrees`): on entering a workspace, look at the isolation that already
+  exists instead of fighting the harness's own mechanism.
+- **Dispatch precisely with an independent context** (`dispatching-parallel-agents`): a subagent receives only the
+  instructions and context its own unit needs and does not inherit the dispatching session's history.
+- The three items above, together with item 1 of "Parallelism and dispatch" in
+  [`07-discipline.md`](07-discipline.md) and item 3 of this section, form apdt's methodological base; external skills are
+  only an optional implementation of that base on a given harness, and when they are absent you keep working with the
+  criteria of this section.
 
-## 生命周期钩子（把"记得跑"变成"到点必跑"）
+## Lifecycle hooks (turning "remember to run it" into "it runs when due")
 
-检查散落在各处、靠人记着跑，等于没有检查。项目根放 `.apdt/hooks.yml`（模板见
-`apdt-dir/templates/apdt-hooks.example.yml`），四个阶段由 `hook-run.sh` 统一执行：
+Checks scattered everywhere and left to human memory equal no checks at all. Put `.apdt/hooks.yml` at the project root
+(template in `apdt-dir/templates/apdt-hooks.example.yml`); the four phases are executed uniformly by `hook-run.sh`:
 
-| 阶段 | 什么时候跑 | 典型钩子 |
+| Phase | When it runs | Typical hooks |
 |---|---|---|
-| `before_claim` | 认领消息前 | 公告板连续性、环境自检 |
-| `before_done` | 收口前 | `check-apdt.sh`、公告板记账 |
-| `before_merge` | dm 合流前（**只归 dm**） | 哨兵静默检查、合流前置 |
-| `after_review` | 独立评审后 | 严重度汇总、证据归档 |
+| `before_claim` | before claiming a message | bulletin board continuity, environment self-check |
+| `before_done` | before closing | `check-apdt.sh`, bulletin board bookkeeping |
+| `before_merge` | before dm merges (**dm only**) | sentinel silence check, pre-merge prerequisites |
+| `after_review` | after independent review | severity summary, evidence archiving |
 
-纪律：
+Discipline:
 
-- **必选钩子（`optional: false`）失败 = 阻断**，退出码透传，不许吞。
-- **可选钩子失败 = 继续，但必须落一条 `block` 到公告板**；否则它等于没装。
-- **`condition` 不交给 shell**：只认 `role=` / `status=`，其余"无法判定 ⇒ 跳过并告警"。
-- **钩子不许替代 `check-apdt.sh`**：gate 必须在钩子之后独立跑一次——防"用钩子把红变绿"。
-- **只执行仓内脚本**：`.apdt/hooks/*` 属项目自带件；引用技能仓脚本必须已在契约登记，否则 rc=2。
+- **A mandatory hook (`optional: false`) failing = blocking**, the exit code is passed through and must not be swallowed.
+- **An optional hook failing = continue, but a `block` entry must be written to the bulletin board**; otherwise it equals
+  not being installed.
+- **`condition` is not handed to the shell**: only `role=` / `status=` are recognized, anything else is "cannot decide ⇒
+  skip and warn".
+- **Hooks must not replace `check-apdt.sh`**: the gate must run once independently after the hooks — to prevent "turning
+  red into green with a hook".
+- **Only in-repo scripts are executed**: `.apdt/hooks/*` are project-owned artifacts; referencing a skill-repo script
+  requires it to be already registered in the contract, otherwise rc=2.
 
-## 严重度分级（不再只有 PASS/FAIL）
+## Severity grading (no longer only PASS/FAIL)
 
-门输出交给 `severity-classify.sh` 分四档，**合流闸门只看 CRITICAL**：
+Gate output is handed to `severity-classify.sh` and split into four tiers; **the merge gate looks only at CRITICAL**:
 
-| 级别 | 含义 | 处置 |
+| Level | Meaning | Handling |
 |---|---|---|
-| `CRITICAL` | 越权写、改判据、伪造、证据链断（`TRACE-LOST`） | 合流必须为 0 |
-| `HIGH` | 判据不闭合、不能红、strict 下的证据缺口 | 需豁免票据 + 用户裁定 |
-| `MEDIUM` | 文档错位、命名、未登记、超预算 | 可随下次提交修 |
-| `INFO` | PASS/SKIP 原因 | 只记录 |
+| `CRITICAL` | unauthorized write, changed criteria, fabrication, broken evidence chain (`TRACE-LOST`) | must be 0 at merge |
+| `HIGH` | criteria not closed, cannot go red, evidence gap under strict | needs a waiver ticket + user ruling |
+| `MEDIUM` | documentation misplacement, naming, unregistered, over budget | may be fixed with the next commit |
+| `INFO` | PASS/SKIP reason | record only |
 
-**无法归类的行记 `UNCLASSIFIED` 并 rc=3**——不许默默算成 INFO，否则等于"看不出来的一律放行"。
+**A line that cannot be classified is recorded as `UNCLASSIFIED` with rc=3** — it must never be silently counted as INFO,
+otherwise that equals "anything we cannot see is let through".
 
-### 当前接线状态
+### Current wiring status
 
-- **已接线**：`msg-take.sh` 认领前跑 `before_claim`；`msg-done.sh` 收口前跑 `before_done`。
-  必选钩子失败 ⇒ 认领/收口**都不发生**（消息留在原处，可重试），退出码透传。
-- **未配置 `.apdt/hooks.yml` ⇒ rc=0，行为与旧版完全一致**（兼容优先，旧项目不装也照常跑）。
-- `before_merge` / `after_review` 仍由 `apdt-dm` 显式调用——合流是独占动作，不做隐式触发。
+- **Wired**: `msg-take.sh` runs `before_claim` before claiming; `msg-done.sh` runs `before_done` before closing.
+  A mandatory hook failing ⇒ **neither claim nor close happens** (the message stays in place and can be retried), and the
+  exit code is passed through.
+- **No `.apdt/hooks.yml` configured ⇒ rc=0, behaviour identical to the old version** (compatibility first, old projects run
+  as usual without installing it).
+- `before_merge` / `after_review` are still called explicitly by `apdt-dm` — merging is an exclusive action and is never
+  triggered implicitly.
 
-### 门的严重度（check-apdt 输出）
+### Gate severity (check-apdt output)
 
-| 输出标记 | 含义 | 是否阻断 |
+| Output marker | Meaning | Blocking |
 |---|---|---|
-| `[CRITICAL]` | 真实失败（该跑跑了且没过） | 是（GATE FAIL） |
-| `[HIGH]` | strict 下的 SKIP：证据缺口（该跑没跑成） | 是（strict 判 FAIL，但可与真实失败区分） |
-| `[INFO]` | PASS / 非 strict 的 SKIP / N/A | 否 |
+| `[CRITICAL]` | a real failure (it ran as it should and did not pass) | yes (GATE FAIL) |
+| `[HIGH]` | SKIP under strict: an evidence gap (it should have run but did not) | yes (strict judges FAIL, but it is distinguishable from a real failure) |
+| `[INFO]` | PASS / non-strict SKIP / N/A | no |
 
-每份门输出末尾有 `SEVERITY CRITICAL=n HIGH=n MEDIUM=0 INFO=n`；`--json` 里是 `severity` 段。
-**分级只增加信息，不改判定口径**——退出码与 GATE PASS/FAIL 的语义一字未动（有自证钉住）。
+Every gate output ends with `SEVERITY CRITICAL=n HIGH=n MEDIUM=0 INFO=n`; in `--json` it is the `severity` section.
+**Grading only adds information and never changes the judgment wording** — the exit code and the GATE PASS/FAIL semantics
+are untouched (pinned by self-evidence).
 
-### 项目级门配置 `.apdt/gate.yml`
+### Project-level gate configuration `.apdt/gate.yml`
 
-工具缺失不该靠"记得加参数"来绕过——那是会忘的。把豁免写进项目、进 git：
+A missing tool should not be worked around by "remembering to add a flag" — that gets forgotten. Write the waivers into
+the project and into git:
 
 ```yaml
 allow_skip: [typecheck, lint]   # 只对这些段的 SKIP 生效
 # strict: false                 # 整门放宽（等价 --no-strict，能不用就不用）
 ```
 
-| 规则 | 说明 |
+| Rule | Explanation |
 |---|---|
-| 优先级 | **命令行 > 项目配置 > 内置默认（strict）**；`--strict` 可覆盖文件里的 `strict: false` |
-| 作用域 | `allow_skip` **只放过 SKIP**；该段真的 FAIL 仍是 `[CRITICAL]` + `GATE FAIL` |
-| 可审计 | 每次跑门会打印 `CONFIG <路径>（strict=…，allow_skip=…）`，被豁免的段在 note 里留痕 |
-| 拼错即报错 | 未知键（如 `strcit`）或未知段名 ⇒ **rc=2**，不许静默把门关掉 |
+| Precedence | **command line > project config > built-in default (strict)**; `--strict` overrides `strict: false` in the file |
+| Scope | `allow_skip` **only lets SKIP through**; a real FAIL of that segment is still `[CRITICAL]` + `GATE FAIL` |
+| Auditable | every gate run prints `CONFIG <path>（strict=…，allow_skip=…）`, and the waived segments leave a trace in the note |
+| A typo is an error | an unknown key (such as `strcit`) or an unknown segment name ⇒ **rc=2**; the gate must never be silently switched off |
 
-模板：`apdt-dir/templates/apdt-gate.example.yml`。
+Template: `apdt-dir/templates/apdt-gate.example.yml`.

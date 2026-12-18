@@ -1,81 +1,81 @@
-# 可选：herdr / Orca pane 运行适配器
+# Optional: the herdr / Orca pane runtime adapter
 
-两个运行平台（herdr、Orca）都可承载常驻角色；**角色开工不依赖任何平台细节**，只在部署到 pane 时才读本页。统一寻址抽象见 [`../team/02-runtime.md`](../team/02-runtime.md)：以稳定角色标签识别、每次发送前实时现查当次地址、不缓存。herdr 命令见本节，Orca 的识别、启动、投递与回收见 [`../harness/orca.md`](../harness/orca.md)。
+Both runtime platforms (herdr, Orca) can host resident roles; **a role starting work does not depend on any platform detail**, so read this page only when deploying into panes. The unified addressing abstraction is in [`../team/02-runtime.md`](../team/02-runtime.md): identify by stable role label, look the current address up fresh before every send, never cache. The herdr commands are in this section; Orca's identification, launch, delivery and reaping are in [`../harness/orca.md`](../harness/orca.md).
 
-## 共用：角色身份与布局
+## Shared: role identity and layout
 
-- 常驻 pane：`apdt-dir` / `apdt-dm` / `apdt-am` / `apdt-tm` 各一个，标题必须精确等于对应角色名（当前角色前缀；带旧前缀视为命名残留，须人工改正）。
-- **一个常驻角色一个 pane**：不把两个常驻角色塞进同一个 pane，也不在常驻 pane 内再 split（helper 为临时例外，完成即回收）。
-- tab 只作终端展示分组，**不作为角色身份或布局判据**。
-- 关闭前核实在办任务与工作区状态，避免连带关闭其他角色的 pane。
+- Resident panes: one each of `apdt-dir` / `apdt-dm` / `apdt-am` / `apdt-tm`, and the title must exactly equal the corresponding role name (with the current role prefix; an old prefix counts as naming residue and must be corrected by hand).
+- **One resident role, one pane**: never cram two resident roles into one pane, and never split inside a resident pane (a helper is the temporary exception and is reaped on completion).
+- A tab is only a terminal display grouping and is **never a criterion for role identity or layout**.
+- Before closing, verify the in-progress tasks and the workspace state so that other roles' panes are not taken down with it.
 
-## herdr 通道
+## herdr channel
 
 ```bash
 herdr pane list | jq
 ```
 
-取 `label`（稳定角色身份，如 `apdt-dir`）↔ `pane_id`（当次地址，如 `w8:p1`）的映射：
-- 以 `label` 唯一定位角色；`terminal_id` / `terminal_title` 不是寻址目标。
-- **每次发送前重新现查** `label → pane_id`，仅本次有效，**不缓存**；命中不唯一或缺失即停并报告。
-- 脚本侧已内建该解析：`lib-apdt.sh` 的 `apdt_pane_by_label` / `apdt_herdr_*`，`send-msg.sh` / `setup-team.sh` 即调用它；直接调用时不必手写 `jq`。
+This yields the mapping between `label` (stable role identity, e.g. `apdt-dir`) and `pane_id` (the current address, e.g. `w8:p1`):
+- Locate a role uniquely by `label`; `terminal_id` / `terminal_title` are not addressing targets.
+- **Look `label → pane_id` up fresh before every send**; it is valid for that send only and is **never cached**; stop and report if the hit is not unique or is missing.
+- The scripts already build this resolution in: `apdt_pane_by_label` / `apdt_herdr_*` in `lib-apdt.sh`, which `send-msg.sh` / `setup-team.sh` call; you do not need to hand-write `jq` when calling directly.
 
-**门铃提交（2026-12-14 用户裁定）**：解析出 `pane_id` 后用 `herdr agent prompt <pane> <text> --wait` 提交（CLI 自述即 "Submit a prompt to an agent"）。这是 herdr 上的**唯一**门铃通道：送达判据是返回 `agent_prompted`，拿不到即 `send-msg.sh` 退 rc=5 并明确报「消息已落盘、未送达」。
+**Doorbell submission (2026-12-14 user ruling)**: once `pane_id` is resolved, submit with `herdr agent prompt <pane> <text> --wait` (the CLI describes itself as "Submit a prompt to an agent"). This is the **only** doorbell channel on herdr: the delivery criterion is a returned `agent_prompted`; without it `send-msg.sh` exits rc=5 and states explicitly that the message was written to disk but not delivered.
 
-不退回 `pane send-text` + `pane send-keys enter`：那是往终端里敲字，① 不经过 herdr 的 agent 提交面，拿不到可观测收据；② 输入框被占用时 Enter 会被吞（文本进去、回车没进）；③ 于是「命令没报错」被当成送达。`pane read` 仍用于**看回复**，不用于判断提交是否被接受。
+Do not fall back to `pane send-text` + `pane send-keys enter`: that types into the terminal, ① it never passes through herdr's agent submission surface, so you get no observable receipt; ② when the input box is busy the Enter gets swallowed (the text goes in, the carriage return does not); ③ and so "the command did not error" gets mistaken for delivery. `pane read` is still used for **reading replies**, not for deciding whether a submission was accepted.
 
-失败码与处置（不作退避重试）：
+Failure codes and handling (no backoff retries):
 
-| 输出 | 含义 | 处置 |
+| Output | Meaning | Handling |
 |---|---|---|
-| `agent_not_found` | 该 pane 不是 herdr 认识的 agent | `herdr agent explain <pane>` 看识别结果；裸 shell 需重开为 agent pane |
-| `agent_not_ready` | 前台进程未被识别为 agent（cbc 常见） | 同上；`send-msg.sh` 会额外提示 `apdt_pane_is_cbc` 命中 |
-| `agent_blocked` | agent 已阻塞，提交被拒 | 请用户先处理阻塞，不重投 |
-| `agent_prompt_stalled` | 已接受但未观测到 working/blocked | 复核 pane 输出（可能仍在跑上一个 turn） |
+| `agent_not_found` | That pane is not an agent herdr recognises | Run `herdr agent explain <pane>` to see the recognition result; a bare shell has to be reopened as an agent pane |
+| `agent_not_ready` | The foreground process was not recognised as an agent (common with cbc) | As above; `send-msg.sh` additionally reports an `apdt_pane_is_cbc` hit |
+| `agent_blocked` | The agent is blocked and the submission was refused | Ask the user to clear the block first; do not redeliver |
+| `agent_prompt_stalled` | Accepted, but no working/blocked state was observed | Re-check the pane output (it may still be running the previous turn) |
 
-等待上限用 `APDT_DOORBELL_TIMEOUT_MS`（默认 15000）。
+The wait ceiling is `APDT_DOORBELL_TIMEOUT_MS` (default 15000).
 
-部署完整团队（显式步骤，不是技能加载步骤）。常驻 pane 现有四个：`apdt-dir` / `apdt-dm` / `apdt-am` / `apdt-tm`（lean 单档四个全启）：
+Deploying the full team is an explicit step, not a skill-loading step. There are four resident panes: `apdt-dir` / `apdt-dm` / `apdt-am` / `apdt-tm` (the lean profile (档位) enables all four):
 
 ```bash
 bash apdt-dir/scripts/setup-team.sh --harness <name>
 ```
 
-启动命令和就绪方式以 harness 矩阵为准。
+The launch command and the readiness method follow the harness matrix.
 
-## Orca 通道
+## Orca channel
 
-- 角色启动：统一 yolo 用 `orca-launch.sh <harness> --worktree path:<path>`（按矩阵 `start_cmd`，CodeBuddy 为 `--permission-mode auto --subagent-permission-mode auto`）；`orca agent launch` 走 Orca 自带参数表，不保证与矩阵一致。
-- 识别与投递：发送前 `orca-resolve.sh <paneName> [worktree名]` 唯一现查当次 handle，撞名/缺失即停；`orca terminal send --terminal <id> --text '<msg>' --enter --wait-submit 15`。被派发角色一律 harness 原生 subagent，不新建 pane。
-- `set-pane-title` 在 `desktopWindowStatus: blocked` 的 headless 状态下对所有 pane 返回 `terminal_handle_stale`，CLI 无法改名；复现细节见 [`../harness/orca.md`](../harness/orca.md)。
+- Launching a role: use `orca-launch.sh <harness> --worktree path:<path>` uniformly for yolo (following the matrix's `start_cmd`; for CodeBuddy that is `--permission-mode auto --subagent-permission-mode auto`); `orca agent launch` goes through Orca's own argument table and is not guaranteed to match the matrix.
+- Identification and delivery: before sending, `orca-resolve.sh <paneName> [worktree名]` uniquely looks up the current handle, and you stop on a name collision or a missing target; then `orca terminal send --terminal <id> --text '<msg>' --enter --wait-submit 15`. Dispatched roles are always the harness's native subagents and never get a new pane.
+- Under headless with `desktopWindowStatus: blocked`, `set-pane-title` returns `terminal_handle_stale` for every pane and the CLI cannot rename them; reproduction details are in [`../harness/orca.md`](../harness/orca.md).
 
-## 启动档与正名
+## Launch profile (档位) and naming
 
-角色启动后先正名：herdr 的 pane `label` 与 Orca 的 `paneTitle` 都是稳定角色身份锚点；Orca 的会话身份另看 `orcaSessionId`。Orca 每次发送前用 `orca-resolve.sh <paneName> [worktree名]` 唯一重解析当次 handle，herdr 用 `apdt_pane_by_label` 现查 `pane_id`；撞名/缺失即停。
+After a role launches, fix its name first: herdr's pane `label` and Orca's `paneTitle` are both stable role-identity anchors; Orca's session identity is read separately from `orcaSessionId`. Before every send, Orca re-resolves the current handle uniquely with `orca-resolve.sh <paneName> [worktree名]`, while herdr looks `pane_id` up fresh with `apdt_pane_by_label`; stop on a collision or a miss.
 
-启动档使用各 harness 的自动模式（参数见矩阵 `start_cmd`，以 `<harness> --help` 实测）。首次进入新项目仍有一次目录信任或 `hermes skills trust`，那是信任门槛。CodeBuddy 使用 `--permission-mode auto --subagent-permission-mode auto`（主会话与子代理同为 auto 档），不默认全放行；Codex 当前矩阵的自动档会连沙箱一并放行，说明见 [`../harness/codex.md`](../harness/codex.md)。
+The launch profile uses each harness's automatic mode (arguments are in the matrix's `start_cmd`, measured against `<harness> --help`). Entering a new project for the first time still incurs one directory-trust prompt or `hermes skills trust` — that is a trust threshold. CodeBuddy uses `--permission-mode auto --subagent-permission-mode auto` (main session and subagents share the auto tier) and does not allow everything by default; Codex's current automatic tier in the matrix also opens the sandbox, as explained in [`../harness/codex.md`](../harness/codex.md).
 
-## 派生资源回收
+## Reaping spawned resources
 
-派生的 pane / terminal / 进程由派生者负责回收（规则见 [`../team/07-discipline.md`](../team/07-discipline.md)「派生资源的生命周期」）：
+The spawner is responsible for reaping the panes / terminals / processes it spawned (the rules are in "Lifecycle of spawned resources" in [`../team/07-discipline.md`](../team/07-discipline.md)):
 
-- herdr：`herdr pane close <id>`；helper pane 用 `close-helper.sh`（带收件箱安检）。
-- Orca：`orca-launch.sh` 起终端并登记 `.apdt/orca-terminals.tsv`，完成后用 `orca-reap.sh` 回收；手工起的终端用 `orca terminal close --terminal <handle>`。
-- 长期角色 pane（`apdt-dir` / `apdt-dm` / `apdt-am` / `apdt-tm`）是部署设施，不在回收范围。
+- herdr: `herdr pane close <id>`; helper panes use `close-helper.sh` (which runs the inbox (收件箱) safety check).
+- Orca: `orca-launch.sh` starts the terminal and registers it in `.apdt/orca-terminals.tsv`, and `orca-reap.sh` reaps it on completion; a terminal started by hand is closed with `orca terminal close --terminal <handle>`.
+- Long-lived role panes (`apdt-dir` / `apdt-dm` / `apdt-am` / `apdt-tm`) are deployment infrastructure and are out of reaping scope.
 
-helper 见 [`helper.md`](helper.md)，文件占用见 [`file-claim.md`](file-claim.md)。
+For helper see [`helper.md`](helper.md); for file claims see [`file-claim.md`](file-claim.md).
 
-## 哨兵（静默卡住的兜底）
+## The sentinel (the safety net for silent stalls)
 
-常驻 pane 全部空闲但票还没关，是**静默**的卡住——没有报错、没有退出码，只有时间在流失。
-`monitor-tick.sh` 就是这条兜底：只报两种态，其余一律不说话。
+Every resident pane is idle but the ticket is still open — that is a **silent** stall: no error, no exit code, only time draining away.
+`monitor-tick.sh` is exactly that safety net: it reports only two states and stays quiet about everything else.
 
-| 态 | 判定 | 处置 |
+| State | Determination | Handling |
 |---|---|---|
-| `ALL-WAITING-BUT-OPEN` | 所有角色 inbox 空且 `.doing/` 空，但仍有开放票 | 点名对应角色；仍无响应则由人介入 |
-| `MISSED-MSG` | 某角色 inbox 有 `.md` 超过 `--stale-min` 分钟未认领 | 提醒该角色认领，或改派 |
+| `ALL-WAITING-BUT-OPEN` | Every role's inbox is empty and `.doing/` is empty, yet open tickets remain | Name the corresponding role; if there is still no response, a human steps in |
+| `MISSED-MSG` | Some role's inbox has an `.md` left unclaimed for more than `--stale-min` minutes | Remind that role to claim it, or reassign it |
 
-用法：
+Usage:
 
 ```bash
 bash apdt-dir/scripts/monitor-install.sh --root <项目根> --every 3   # 挂上（幂等）
@@ -83,41 +83,41 @@ bash apdt-dir/scripts/monitor-tick.sh --root <项目根> --dry-run -v   # 先看
 bash apdt-dir/scripts/monitor-stop.sh  --root <项目根>               # 收口时撤掉
 ```
 
-纪律：
+Discipline:
 
-- **去重**：同一种告警在 `--window`（默认 30）分钟内只报一次；哨兵"总在响"等于没有哨兵。
-- **退出码**：`0`=本轮无告警；`3`=有告警（按告警处理，**不是脚本错误**）；`2`=用法错。
-- **角色白名单**默认 `apdt-dir apdt-dm apdt-am`；换项目换角色名用 `APDT_MONITOR_ROLES` 覆盖，例如 `APDT_MONITOR_ROLES="apdt-dir apdt-dm apdt-am"`。
-- **自证必跑**：`bash tests/test_monitor.sh`（N1/N2/N3 三条负控 + P1 十条静默正控）。缺正控就会出现"每轮都叫"的假阳性哨兵。
-- 哨兵只发消息与记账，**不派活、不起 pane**——派发仍只走原生 subagent（`team.md` 原则 8）。
+- **De-duplication**: the same alert is reported only once per `--window` (default 30) minutes; a sentinel that is "always ringing" is the same as no sentinel.
+- **Exit codes**: `0` = no alert this round; `3` = alerts (handle them as alerts, this is **not a script error**); `2` = usage error.
+- **Role allowlist** defaults to `apdt-dir apdt-dm apdt-am`; use `APDT_MONITOR_ROLES` to override when a project uses different role names, e.g. `APDT_MONITOR_ROLES="apdt-dir apdt-dm apdt-am"`.
+- **Self-evidence is mandatory**: `bash tests/test_monitor.sh` (three negative controls N1/N2/N3 plus ten silent positive controls P1). Without the positive controls you get a false-positive sentinel that "rings every round".
+- The sentinel only sends messages and keeps books; it **never assigns work and never starts a pane** — dispatch (派发) still goes exclusively through native subagents (`team.md` principle 8).
 
-## 休眠协议（waiting：空闲不烧上下文）
+## Sleep protocol (waiting: idle without burning context)
 
-常驻角色不是"开着就一直想事"。**两个收件箱都空就是该睡的信号**：
+A resident role is not "thinking all the time just because it is open". **Both inboxes being empty is the signal to sleep**:
 
-| 条件 | 动作 |
+| Condition | Action |
 |---|---|
-| `inbox/<role>/` 无 `*.md` 且 `.doing/` 为空 | 进入 `waiting`：**不再自发轮询、不主动扫描仓库、不重复自检** |
-| 收到 `send-msg.sh` 点名 | 唤醒：先 `msg-take.sh` 认领，再干活 |
-| 想确认"有没有新活" | 用哨兵（`monitor-tick.sh`），**不要自己定时扫** |
-| 任务整体收口 | 哨兵由 `monitor-stop.sh` 撤掉；角色保持 waiting |
+| `inbox/<role>/` has no `*.md` and `.doing/` is empty | Enter `waiting`: **no more self-initiated polling, no proactive repo scanning, no repeated self-checks** |
+| Named by a `send-msg.sh` message | Wake up: claim with `msg-take.sh` first, then work |
+| You want to check "is there anything new" | Use the sentinel (`monitor-tick.sh`); **do not scan on your own timer** |
+| The task as a whole closes out | The sentinel is removed by `monitor-stop.sh`; the role stays waiting |
 
-纪律：
+Discipline:
 
-- **禁群发**：`send-msg.sh --all` / 收件方 `all` / `*` 一律 exit 2。群发会同时唤醒全部常驻角色、把所有人的上下文一起烧掉；要通知多人就**逐条点名**。
-- **唤醒要回读**：`send` 返回 `input_accepted` 只表示键盘收到，**不等于已读**；发完必须回读屏幕确认动起来了。
-- **休眠不等于失联**：`waiting` 期间哨兵 `monitor-tick.sh` 仍按 `--stale-min` 做 stale 判定并点名（2026-12-07 修正：stale 判定不在 `lib-apdt.sh`，而在哨兵里；`ROLE_BACKLOG` 达到 `--backlog-min` 时还会落进该角色自己的 inbox）。卡住会被点名。
+- **No broadcast**: `send-msg.sh --all` and the recipients `all` / `*` all exit 2. A broadcast wakes every resident role at once and burns everyone's context together; to notify several people, **name them one by one**.
+- **Waking requires a read-back**: a `send` returning `input_accepted` only means the keyboard received it, which is **not the same as it having been read**; after sending you must read the screen back to confirm it actually started.
+- **Sleeping is not losing contact**: while `waiting`, the sentinel `monitor-tick.sh` still makes the stale determination against `--stale-min` and names the role (corrected 2026-12-07: the stale determination is not in `lib-apdt.sh` but in the sentinel; when `ROLE_BACKLOG` reaches `--backlog-min` it also drops into that role's own inbox). A stalled role will be named.
 
-## 换模型（接力，不是热换）
+## Switching models (a relay, not a hot swap)
 
-额度耗尽或需要交叉验证时用 `switch-model.sh`：
+Use `switch-model.sh` when quota runs out or when cross-validation is needed:
 
 ```bash
 bash apdt-dir/scripts/switch-model.sh <role> <model> [--harness H] [--check] [--dry-run]
 ```
 
-- **能力边界**：正在跑的会话**不能热换模型**（那是宿主运行时能力）；本脚本改的是**下次启动**的模型。
-- 角色正忙（`.doing/` 有在办）一律拒绝（rc=3）：先把在办的收口，别一边办一边换。
-- 切换后脚本会打印**交接序号**（公告板最后一条）；新会话接上后先 `board-tail.sh --from <序号>` 补读。
-- **上下文可以丢，序号不能丢**——补读后再开工，别凭记忆推进。
-- 各 harness 落点：codebuddy/claude/pi/opencode 写 json、codex 写 toml、hermes 写 yaml（`model.default`）；写前一律留 `.bak`，写失败 rc=4。
+- **Capability boundary**: a running session **cannot hot-swap its model** (that is a host runtime capability); this script changes the model for the **next launch**.
+- A busy role (something in progress in `.doing/`) is refused outright (rc=3): close out what is in progress first, and do not switch while still working.
+- After the switch the script prints the **handoff sequence number** (the last board entry); once the new session picks up, it first catches up with `board-tail.sh --from <序号>`.
+- **Context may be lost, the sequence number may not** — start work only after catching up, never advance from memory.
+- Per-harness landing points: codebuddy/claude/pi/opencode write json, codex writes toml, hermes writes yaml (`model.default`); a `.bak` is always left before writing, and a failed write returns rc=4.

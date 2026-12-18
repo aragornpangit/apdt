@@ -1,6 +1,6 @@
-# 结构检查
+# Structure checks
 
-单一入口（`apdt-dir/bin/apdt`，2026-12-12 W3 入口收敛后唯一 CLI）：
+Single entry point (`apdt-dir/bin/apdt`, the only CLI after the 2026-12-12 W3 entry convergence):
 
 ```bash
 bash apdt-dir/bin/apdt verify <项目根>              # 全部门（默认档）
@@ -10,23 +10,42 @@ bash apdt-dir/bin/apdt verify --full <项目根>       # 全部门 + 单测 + �
 bash apdt-dir/scripts/check-apdt.sh <项目根>        # 兼容转发壳，等价 apdt verify；不含判据
 ```
 
-取消双速：默认档就是全部门，`--full` 只额外加单测与负控两段，不靠少跑门提速。
+No dual speed: the default profile is all gates, `--full` only adds the unit-test and negative-control segments, and speed
+is never gained by running fewer gates.
 
-维护本仓时：
+When maintaining this repository:
 
 ```bash
 APDT_SKILLS_DIR="$PWD" bash apdt-dir/bin/apdt verify "$PWD"
 ```
 
-检查由契约与矩阵驱动，覆盖版本、脚本、预算、harness、权限和链接。按档或组合安装时，A2 / A6f / A6i / A6m
-只校验实际安装的角色：优先读 `<target>/apdt-dir/.apdt-roles`（或 `APDT_ROLES`），再回退 `.apdt-profile`；
-维护仓无安装标记 = 全量。apdt 独立 toolkit 只有 lean 六角色一档，安装标记只用于确认实际装了哪些角色。A6i 校验 AC 用户确认链、
-调研链、DIR 直接落 SPEC→DM，以及 DM 的 merge/push/回滚/发布四权和 Android 条件依赖。
-原 A6k（测试线计划层级 / 用例闭环 / 报告 SHA）随测试线 2026-11-26 移出而退役；TM-only 历史件已删除。2026-12-07 `apdt-tm` 常驻后**不恢复 A6k**：测试线的命名段（`tp`/`tr`；`tc` 与 `vrg` 同日退役——用例表并入计划正文，readiness 并入 testplan 第 1 节）、产物目录归属与派发边（DIR→TM，TM 直接执行采集）由 A6i 的「命名文档 docs/test」「归属 docs/test/*」「TM 测试计划三态判词」等项守着，报告内容的实质验收仍靠 TM 收口与 DIR 签收，不设固定中文句子断言。
-格式检查不替代实质验收；AC 最终闭环责任仍由 DIR 裁决，异常或审计需要时再落处置表。
+The checks are driven by the contract and the matrix and cover versions, scripts, budgets, harness, permissions and links.
+When installed by profile or combination, A2 / A6f / A6i / A6m
+validate only the roles actually installed: prefer reading `<target>/apdt-dir/.apdt-roles` (or `APDT_ROLES`), then fall
+back to `.apdt-profile`; a maintenance repo with no install marker = everything. The standalone apdt toolkit has only the
+lean six-role profile, and the install marker is only used to confirm which roles are actually installed. A6i validates the
+AC user-confirmation chain, the research chain, DIR landing the SPEC directly → DM, and DM's four powers of
+merge/push/rollback/release plus the Android conditional dependency.
+The former A6k (test-line plan hierarchy / case closure / report SHA) was retired when the test line moved out on
+2026-11-26; TM-only historical artifacts were deleted. After `apdt-tm` became resident on 2026-12-07, **A6k is not
+restored**: the test line's naming segments (`tp`/`tr`; `tc` and `vrg` were retired the same day — the case table is
+merged into the plan body and readiness into section 1 of the testplan), artifact directory ownership and the dispatch
+edge (DIR→TM, TM executes the collection directly) are guarded by A6i items such as "naming document docs/test",
+"ownership docs/test/*" and "TM testplan three-state verdict"; the substantive acceptance of report content still relies
+on TM closing and DIR signing off, and no fixed Chinese sentence assertion is defined.
+A format check does not replace substantive acceptance; final AC closure responsibility is still ruled by DIR, and a
+disposition table is written only for exceptions or audit needs.
 
-门自己也要被检查：`apdt-dir/checks/run-negative.sh` 逐条在仓库副本里注入违规，要求该门**按声明的方式失败**——rc 形态 + 每条 `expect_token`（该门为被注入规则打印的失败标识）都命中 + 注入真的改了副本，三者缺一即 FAIL；「红了但没命中」单列为 `blind`。样本声明由 A10（`29-a-neg-tokens.sh`）强制，自证在 `tests/test_negative_expect_token.sh`。
+The gates themselves must also be checked: `apdt-dir/checks/run-negative.sh` injects a violation into a copy of the
+repository one by one and requires that gate to **fail in the declared way** — the rc form + every `expect_token` (the
+failure identifier that gate prints for the injected rule) being hit + the injection really having changed the copy; if
+any of the three is missing it is FAIL; "red but not hit" is listed separately as `blind`. Sample declarations are
+enforced by A10 (`29-a-neg-tokens.sh`), and the self-evidence is in `tests/test_negative_expect_token.sh`.
 
-默认只输出失败与最终摘要，避免把机检结果大量注入模型上下文。相对链接必须从源文件目录解析，不通过删除 `../` 或猜测其他根目录兜底。
+By default only failures and the final summary are printed, to avoid injecting a large amount of machine-check output into
+the model context. Relative links must be resolved from the source file's directory, never patched by deleting `../` or by
+guessing another root directory.
 
-修改公开技能、脚本接口、契约、平台矩阵或文档链接后运行检查。内容是否正确由评审和测试验证，不用固定中文句子代替行为断言。
+Run the checks after modifying public skills, script interfaces, the contract, the platform matrix or documentation links.
+Whether the content is correct is verified by review and tests; do not use a fixed Chinese sentence in place of a
+behavioural assertion.

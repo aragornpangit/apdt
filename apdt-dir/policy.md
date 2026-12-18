@@ -1,19 +1,19 @@
-# 设备采集策略（非机检判据）
+# Device evidence-collection policy (not a machine-checked criterion)
 
-本文件记录**策略性**做法：它们影响实验质量，但不适合写成 YAML 必填键 —— 场景不同时，强制统一形式只会产出「字段齐全但没做实验」的假证据。机检只守结构事实（设备矩阵、逐 AC 判定面、证据路径、设备窗口纪律），策略由 TM/TE 按场景判定并在测试报告里说明取舍。
+This file records **policy-level** practices: they affect experiment quality, but they are a poor fit for mandatory YAML keys — when scenarios differ, forcing one uniform shape only produces fake evidence that "has every field but never ran the experiment". Machine checks guard structural facts only (device matrix, per-AC verdict surface, evidence paths, device window discipline); policy is judged by TM/TE per scenario, and the trade-offs are explained in the test report.
 
-## 采集顺序（含 ABBA）
+## Collection order (including ABBA)
 
-- 对照/处理臂顺序值得用 **ABBA**（或更一般的平衡/反转顺序）的场景：存在随时间漂移的量（温度、电量、缓存、网络、服务器负载），且结论依赖「处理臂 vs 对照臂」的差值。此时把顺序写进 testplan 的 `plan.cases[].steps` 或 `seam`/`precondition`，由 TE 照单执行，报告里记录每臂的实际顺序与时间戳。
-- 不值得用的场景：一次性功能验证、故障注入的确定性复现、无时间漂移的静态指标。此时强制 ABBA 只增加轮次与证据体积，不提高结论可信度。
-- 判定权在 TM（编排）与 DIR（批准 testplan）；TE 只执行已批准的计划，不自行改顺序。
+- Scenarios where the control/treatment arm order is worth running as **ABBA** (or, more generally, a balanced/reversed order): there is a quantity that drifts over time (temperature, battery, cache, network, server load) and the conclusion depends on the "treatment arm vs control arm" difference. In that case write the order into the testplan's `plan.cases[].steps` or `seam`/`precondition`, have TE execute it exactly as written, and record each arm's actual order and timestamps in the report.
+- Scenarios where it is not worth it: one-off functional verification, deterministic reproduction of fault injection, static metrics with no time drift. Forcing ABBA there only adds rounds and evidence volume without making the conclusion more credible.
+- The decision authority (判定权) rests with TM (orchestration) and DIR (approving the testplan); TE only executes the approved plan and does not change the order on its own.
 
-## 设备窗口与证据纪律（仍为硬判据）
+## Device window and evidence discipline (still hard criteria)
 
-- 设备矩阵（`device_matrix`）在 device 轨 plan 顶层必填，逐设备写明 `id`/`model`/`os`/`role`/`capability_evidence`。
-- 同一设备只由一个 TE 执行；共享设备串行占 I/O，分析可在锁外。
-- 采集结果按票落 `docs/dev/evidence/`，证据路径与 commit 可复核；缺证据不判 PASS。
+- The device matrix (`device_matrix`) is mandatory at the top level of a device-track plan; each device states `id`/`model`/`os`/`role`/`capability_evidence`.
+- A device is executed by only one TE; shared devices occupy I/O serially, and analysis may happen outside the lock.
+- Collection results land per ticket under `docs/dev/evidence/`, with evidence paths and commits reviewable; no evidence, no PASS.
 
-## 为什么不是 YAML 键
+## Why this is not a YAML key
 
-`experiment_protocol`（含 `order: ABBA`）已从契约 `verification_readiness.required_protocol`、schema `protocol_required`、模板、A14 断言与负控样本中移除：它把一种实验设计固化成所有设备场景的准入条件，与「结构断言、不锁内容正确性」的门设计立场冲突。历史计划带该键仍可被解析，但 A14 不再校验其内容；新计划不要求写。
+`experiment_protocol` (including `order: ABBA`) has been removed from the contract (契约) `verification_readiness.required_protocol`, the schema's `protocol_required`, the templates, the A14 assertion and the negative-control samples: it froze one experiment design into an admission condition for every device scenario, which conflicts with the gate (门) design stance of "structural assertions, never locking content correctness". Historical plans carrying that key are still parseable, but A14 no longer validates its content; new plans do not need to write it.

@@ -1,35 +1,30 @@
-# harness 差异：claudecode
+# harness differences: claudecode
 
-共性见 [`COMMON.md`](COMMON.md)，机器事实见 [`../harness_matrix.yaml`](../harness_matrix.yaml)。
+For the common rules see [`COMMON.md`](COMMON.md); for the machine facts see [`../harness_matrix.yaml`](../harness_matrix.yaml).
 
-- 项目技能目录为 `.claude/skills/`，用户级为 `~/.claude/skills/`；OpenCode 不使用该目录。
-- **同名技能：用户级遮蔽项目级**（2026-12-11 实测，与 opencode 相反）。项目 `.claude/skills/apdt-de`
-  的 `description` 打上 marker 后，会话读到的仍是 `~/.claude/skills/apdt-de`（即 `~/.agents/skills/apdt-de`
-  的软链）；换成干净 HOME（`HOME`/`CLAUDE_CONFIG_DIR` 指向空目录）后同一工程即读到项目级副本。
-  用户级没有的同名技能（如临时 `zzz-probe`）项目级能正常加载 ⇒ 不是落点失效，是优先级。
-  影响：本机 `~/.claude/skills/apdt-*` 常驻（软链→仓内）时，`install-skills.sh` 装的项目级副本
-  **不生效**（内容若与仓内一致则无感，装修订版时会静默读到旧版）。要验证装进去的副本真的被读，
-  必须清空用户级或指到干净的 `HOME` 再试。
-- 技能调用为 `/<技能名>`；无法调起时读取技能文件路径。
-- **`disable-model-invocation: true` 在 claudecode 是硬门**（2.1.335 实测）：模型（主会话与子代理都一样）调 `Skill` 直接返回 `<tool_use_error>Skill <name> cannot be used with Skill tool due to disable-model-invocation. …reserved for explicit user invocation.</tool_use_error>`（errorCode 4）；只有**用户本人手敲** `/<name>` 才放行。子代理没有「用户本轮敲过」这回事，所以带锁技能**永远不可能由子代理经 Skill 工具加载**——pi / codebuddy 的锁只是不广告，这里是真的拒绝。兜底只有直读 `SKILL.md`（`Read` 不受此限）。故第三方 explicit-only 技能必须用 `~/.agents/skills-unlocked/<name>` 解锁副本，不能靠「显式点名」绕过。
-- 子代理使用平台原生机制，派发字段见 [`../team/07b-dispatch.md`](../team/07b-dispatch.md)。
+- The project skill directory is `.claude/skills/` and the user-level one is `~/.claude/skills/`; OpenCode does not use that directory.
+- **Same-named skills: user level shadows project level** (measured 2026-12-11, the opposite of opencode). After the `description` of the project `.claude/skills/apdt-de` is marked, the session still reads `~/.claude/skills/apdt-de` (the symlink to `~/.agents/skills/apdt-de`); pointing `HOME`/`CLAUDE_CONFIG_DIR` at an empty directory makes the same project read the project-level copy. A same-named skill that does not exist at user level (e.g. a temporary `zzz-probe`) loads fine from the project level ⇒ the landing point is not broken, it is a matter of precedence.
+  Impact: while this machine has `~/.claude/skills/apdt-*` resident (symlinked into the repo), the project-level copy installed by `install-skills.sh` **does not take effect** (imperceptible if the content matches the repo, but silently reads the old version when you install a revised one). To verify that the installed copy is really the one being read, you must clear the user level or point to a clean `HOME` and try again.
+- Skills are invoked as `/<技能名>`; when that cannot be triggered, read the skill's file path.
+- **`disable-model-invocation: true` is a hard gate (门) on claudecode** (measured on 2.1.335): calling `Skill` from the model (main session and subagents alike) returns `<tool_use_error>Skill <name> cannot be used with Skill tool due to disable-model-invocation. …reserved for explicit user invocation.</tool_use_error>` (errorCode 4) outright; only **the user typing** `/<name>` by hand gets through. A subagent has no such thing as "the user typed it this turn", so a locked skill **can never be loaded by a subagent through the Skill tool** — on pi / codebuddy the lock merely stops advertising, here it really refuses. The only fallback is reading `SKILL.md` directly (`Read` is not restricted). Therefore a third-party explicit-only skill must use an unlocked copy at `~/.agents/skills-unlocked/<name>`; you cannot get around it by "naming it explicitly".
+- Subagents use the platform's native mechanism; the dispatch (派发) fields are in [`../team/07b-dispatch.md`](../team/07b-dispatch.md).
 
-## 派发（命名子代理，2026-11-25 实测 2.1.332）
+## Dispatch (named subagents, measured on 2.1.332 on 2026-11-25)
 
-- **`subagent_type` 可直接写角色名**：`.claude/agents/apdt-*.md` 注册后 `Agent{subagent_type:"apdt-de"}` 就是那个角色，不必再写 `general-purpose` + prompt 点名技能。注册的是契约里全部 `dispatch: subagent` 角色（现含 `apdt-de`、`apdt-spec-reviewer`；`apdt-tm` 自 2026-12-07 起是 pane，不再注册）；pane 角色不经子代理。写成契约里没有的名字报 `agent not found`。
-- **定义从契约生成**：`apdt-dir/harness/claudecode-agents/apdt-*.md` 由 `gen-role-agents.sh` 按 `role_tools` 出 `tools:`，`install-skills.sh` 铺到项目 `.claude/agents/`（copy/link 都支持）。手改即漂移，A6n 门会红。
-- **`tools:` 是引擎级白名单**：没列的工具子代理根本调不出来——工具面只限制能调用什么，不能替代证据判据；子代理虽不得越过分配的证据目录，但其 `Write` 路径不受 `tools:` 约束，不能把该边界说成平台保证。A8 的 `claudecode_agent_tools` 条目只核这些文件的 tools 行。`contact_supervisor` 是 pi 专有、`ls` 由 `Glob` 覆盖、MCP 走 `.mcp.json`，都不写进 tools。
-- **正文只让子代理加载技能**：定义文件不重述角色职责，正文一律「先用 Skill 工具加载 `<role>` 技能」；子代理首个工具调用即 `Skill{<role>}`，不继承父会话技能清单。
-- 不落定义文件时的等价物是 `claude --agents '<json>'`：record 形态 `{name:{description, tools:[...], prompt}}`，`tools` 必须是**数组**（字符串报 `expected array, received string`）。
+- **`subagent_type` can be the role name directly**: once `.claude/agents/apdt-*.md` is registered, `Agent{subagent_type:"apdt-de"}` is that role, and there is no need to write `general-purpose` plus a prompt naming the skill. What gets registered is every role in the contract (契约) with `dispatch: subagent` (currently `apdt-de` and `apdt-spec-reviewer`; `apdt-tm` has been a pane since 2026-12-07 and is no longer registered); pane roles do not go through subagents. A name that is not in the contract reports `agent not found`.
+- **Definitions are generated from the contract**: `apdt-dir/harness/claudecode-agents/apdt-*.md` has its `tools:` produced by `gen-role-agents.sh` from `role_tools`, and `install-skills.sh` lays it into the project's `.claude/agents/` (both copy and link are supported). Hand-editing means drift, and the A6n gate goes red.
+- **`tools:` is an engine-level allowlist**: a tool that is not listed simply cannot be called by the subagent — the tool surface only limits what can be called and cannot stand in for evidence criteria; although a subagent must not go beyond its assigned evidence directories, its `Write` path is not constrained by `tools:`, so that boundary must not be described as a platform guarantee. A8's `claudecode_agent_tools` entry only checks the tools line of these files. `contact_supervisor` is pi-specific, `ls` is covered by `Glob`, and MCP goes through `.mcp.json`; none of them go into tools.
+- **The body only makes the subagent load its skill**: the definition file does not restate the role's responsibilities, and the body always says "first load the `<role>` skill with the Skill tool"; the subagent's first tool call is `Skill{<role>}`, and it does not inherit the parent session's skill list.
+- When no definition file is laid down, the equivalent is `claude --agents '<json>'`: the record shape is `{name:{description, tools:[...], prompt}}`, and `tools` must be an **array** (a string reports `expected array, received string`).
 
-- 启动档经 billion-context：`bili claude -- claude --dangerously-skip-permissions`（启动屏显示 `bypass permissions on`）。首次进入新目录仍会问一次是否信任该文件夹，信任后不再逐次审批。
-- **「de 不得 push」靠项目权限文件，不靠命令行开关**：`install-skills.sh` 把契约
-  `role_denied_commands` × `harness_deny_map.claudecode` 渲染成 `Bash(git push:*)` /
-  `Bash(git merge:*)` 写进项目 `.claude/settings.json` 的 `permissions.deny`。2026-12-11 实测：
-  `--permission-mode bypassPermissions` 下该规则仍由引擎拒绝，模型回报「规则拦截了本次 git push」，
-  远端 sha 未变。踩过的坑：`--disallowedTools` 是**变参**，会把紧邻其后的位置参数当工具名吞掉
-  （报 `Permission deny rule "你是" matches no known tool`），所以一次性派发一律 `<bin> [args] <prompt>`、
-  prompt 放最后，不再追加任何变参开关；脚本侧口径见矩阵 `headless` 段。
-- **子代理继承父会话权限档**（Claude Code 实测 2.1.330）：父会话在 `bypassPermissions` 时，子代理同档（其自身 `permissionMode` 被忽略）；父会话在 `default` / `dontAsk` 时，子代理才用自身 `permissionMode`，且请求 `bypassPermissions` 会被父档覆盖。⇒ 只要主会话在 yolo，APDT 派出的 DE / AE / PDE 子代理自动在 yolo，不需要额外配置。
-- 若主会话不是 yolo（如用户手开 `claude` 而未带参数），需在 `~/.claude/settings.json` 写 `"permissions": {"defaultMode": "bypassPermissions"}`，否则子代理会退回 `default` 逐次审批。用户配置可能使实际权限与 argv 不一致，判断失败时以实际配置为准。
-- 并发能力和环境变量以矩阵为准；上限不是并行目标。
+- The launch profile (档位) goes through billion-context: `bili claude -- claude --dangerously-skip-permissions` (the splash screen shows `bypass permissions on`). Entering a new directory for the first time still asks once whether you trust that folder, and after trusting there is no per-call approval.
+- **"de must not push" relies on the project permission files, not on a command-line switch**: `install-skills.sh` renders the contract's
+  `role_denied_commands` × `harness_deny_map.claudecode` into `Bash(git push:*)` /
+  `Bash(git merge:*)` and writes them into the project `.claude/settings.json`'s `permissions.deny`. Measured 2026-12-11:
+  under `--permission-mode bypassPermissions` that rule is still refused by the engine, the model reports "the rule blocked this git push",
+  and the remote sha is unchanged. A pitfall already hit: `--disallowedTools` is **variadic** and swallows the positional argument immediately after it as a tool name
+  (reporting `Permission deny rule "你是" matches no known tool`), so one-shot dispatch is always `<bin> [args] <prompt>`
+  with the prompt last and no variadic switch appended; the script-side convention is in the matrix's `headless` section.
+- **Subagents inherit the parent session's permission tier (继承父会话权限档)** (measured on Claude Code 2.1.330): when the parent session is in `bypassPermissions`, subagents are in the same tier (their own `permissionMode` is ignored); only when the parent session is in `default` / `dontAsk` does a subagent use its own `permissionMode`, and a request for `bypassPermissions` is overridden by the parent tier. ⇒ As long as the main session is in yolo, the DE / AE / PDE subagents apdt dispatches are automatically in yolo with no extra configuration.
+- If the main session is not in yolo (e.g. the user opened `claude` by hand without arguments), you need `"permissions": {"defaultMode": "bypassPermissions"}` in `~/.claude/settings.json`, otherwise subagents fall back to `default` with per-call approval. User configuration can make the actual permissions differ from argv; when a judgment fails, the actual configuration wins.
+- Concurrency capability and environment variables follow the matrix; the ceiling is not a parallelism target.

@@ -1,20 +1,20 @@
-# 可选运行适配器矩阵
+# Optional Runtime Adapter Matrix
 
-主流程不依赖本表。以下能力保留为按需工具，避免删除已有实测能力，但不得成为角色开工前置。
+The main flow does not depend on this table. The capabilities below are kept as on-demand tools so that capabilities already measured in practice are not deleted, but none of them may become a prerequisite for a role to start work.
 
-| 类别 | 脚本 / 文档 | 启用条件 |
+| Category | Script / doc | Activation condition |
 |---|---|---|
-| 收件箱 | `send-msg.sh`、`msg-take.sh`、`msg-done.sh`、`comms.md` | 跨 pane 角色不能使用原生返回通道 |
-| helper | `spawn-helper.sh`、`helper-report.sh`、`close-helper.sh`、`helper.md` | 常驻角色容量不足时的**扩容器**（必须派生，不得以同角色额外 subagent 替代）；不作为**被派发角色**的通道；herdr 与 orca 均支持，完成即回收 |
-| 文件占用 | `file-claim.sh`、`file-claim.md` | 同一 worktree 内多写者需要协调 |
-| herdr | `setup-team.sh`、`launch.sh`、`runtime.md`、`lib-apdt.sh apdt_herdr_*` | `runtime-detect.sh` ⇒ herdr 时启用；`label → pane_id` 每次现查 |
-| Orca | `orca-resolve.sh`、`orca-launch.sh`、`orca-reap.sh`、`orca-pane-snapshot.sh`、`harness/orca.md` | `runtime-detect.sh` ⇒ orca 时启用；每次发送实时唯一解析，台账只作回收 |
-| Orca（本机维护工具，不随安装分发） | `orca-fix-cli-impl.sh`、`orca-yolo-check.sh` | 修/查本机 Orca artifact 与 CLI 实现；硬编码 `$HOME/.config/orca`，仅适配维护时用，不是产品运行前置 |
-| CodeBuddy 复核 | `auto-review-model.sh`、`permission-notes.md` | 使用本地复核端点并需要健康门 |
-| 上下文预算 | `ctx-budget.sh` | 接近 harness 上下文阈值，需要量化剩余预算 |
-| Hermes 隔离 | `hermes-isolated.sh` | 多 Hermes 实例并存，需要隔离用户级状态 |
-| 维护 | `bump-version.sh`、`install-git-hooks.sh` | 维护技能仓自身 |
+| Inbox (收件箱) | `send-msg.sh`, `msg-take.sh`, `msg-done.sh`, `comms.md` | Cross-pane roles cannot use the native return channel |
+| helper | `spawn-helper.sh`, `helper-report.sh`, `close-helper.sh`, `helper.md` | A **capacity expander** (容量扩容器) for when a resident role is short on capacity — it must be spawned (派生), never replaced by an extra subagent of the same role; it is not a channel for a **dispatched role**; both herdr and orca support it, and it is reaped on completion |
+| File claim | `file-claim.sh`, `file-claim.md` | Several writers inside the same worktree need coordination |
+| herdr | `setup-team.sh`, `launch.sh`, `runtime.md`, `lib-apdt.sh apdt_herdr_*` | Enabled when `runtime-detect.sh` ⇒ herdr; `label → pane_id` is looked up fresh every time |
+| Orca | `orca-resolve.sh`, `orca-launch.sh`, `orca-reap.sh`, `orca-pane-snapshot.sh`, `harness/orca.md` | Enabled when `runtime-detect.sh` ⇒ orca; every send resolves uniquely in real time, and the ledger is used only for reaping |
+| Orca (local maintenance tools, not shipped with the install) | `orca-fix-cli-impl.sh`, `orca-yolo-check.sh` | Fix/inspect this machine's Orca artifact and CLI implementation; hardcodes `$HOME/.config/orca`, for maintenance adaptation only, not a product runtime prerequisite |
+| CodeBuddy review | `auto-review-model.sh`, `permission-notes.md` | You use a local review endpoint and need a health gate (门) |
+| Context budget | `ctx-budget.sh` | You are close to the harness context threshold and need to quantify the remaining budget |
+| Hermes isolation | `hermes-isolated.sh` | Several Hermes instances coexist and user-level state must be isolated |
+| Maintenance | `bump-version.sh`, `install-git-hooks.sh` | Maintaining the skill repo itself |
 
-herdr 与 Orca 都是可选运行平台，由 `runtime-detect.sh` 判定当前环境后二选一启用；两者的脚本与文档都不作为角色开工前置。
+Both herdr and Orca are optional runtime platforms; `runtime-detect.sh` determines the current environment and exactly one of the two is enabled. Neither platform's scripts nor its docs are a prerequisite for a role to start work.
 
-`check-apdt.sh --verbose` 的 A4 会校验主流程脚本与可选脚本均已登记；登记表示可执行物与测试职责清晰，不表示主流程必须运行全部脚本。
+A4 of `check-apdt.sh --verbose` verifies that both main-flow scripts and optional scripts are registered; registration means the executable and its test responsibility are clear, not that the main flow must run every script.

@@ -1,0 +1,46 @@
+%% apdt — role topology, dispatch edges and write authority
+%% Source of truth: apdt-dir/team/01-org.md, apdt-dir/team.md, apdt-dir/apdt_contract.yaml
+flowchart TB
+  U["User"]
+
+  subgraph PANES["Resident panes — always-on sessions"]
+    direction LR
+    DIR["apdt-dir<br/>AC ruling · sign-off of the user-approved requirement text<br/>writes the SPEC with to-spec"]
+    DM["apdt-dm<br/>ticket breakdown · worktrees · integration<br/>merge and push"]
+    AM["apdt-am<br/>research line · first-hand evidence per channel matrix<br/>single research report"]
+    TM["apdt-tm<br/>readiness surface · direct evidence capture<br/>test plan and report"]
+  end
+
+  subgraph AGENTS["Dispatched subagents — harness-native, never downgraded to a pane"]
+    direction LR
+    DE["apdt-de{1..N}<br/>one ticket = one agent = one commit<br/>author self-check only, no authoritative verdict"]
+    RV["apdt-spec-reviewer{1..N}<br/>per-ticket PASS / FAIL / INCONCLUSIVE<br/>fresh context first pass, same session reused for rework"]
+  end
+
+  U <-->|"AC draft → user confirms → approved requirement"| DIR
+  DIR -->|"dispatch"| DM
+  DIR -->|"dispatch — research line"| AM
+  DIR -->|"dispatch — test line"| TM
+  DM -->|"dispatch"| DE
+  DM -->|"dispatch"| RV
+
+  DM -.->|"message edge only, no dispatch"| TM
+  DE -.->|"read-only evidence / verdict message"| TM
+  DE -.->|"read-only evidence / verdict message"| RV
+
+  subgraph NOTES["Rules that the gates enforce"]
+    direction LR
+    BAN["Hard bans<br/>apdt-dir must NOT dispatch apdt-de or apdt-spec-reviewer<br/>apdt-dm must NOT dispatch apdt-tm<br/>merge / push / rollback / release belong to apdt-dm only<br/>dispatched roles report to their dispatcher only"]
+    WRITE["Sole authoritative writer per artifact<br/>docs/pd/acceptance — apdt-dir drafts, user confirms<br/>docs/pd/spec — apdt-dir via to-spec, final on write<br/>docs/dev/tickets — apdt-dm issues, apdt-de moves status and commit fields<br/>docs/dev/reviews — apdt-spec-reviewer<br/>docs/analysisDpt — apdt-am<br/>docs/test/plan and docs/test/report — apdt-tm<br/>docs/dev/evidence — apdt-tm, who also owns the device window and locks"]
+  end
+
+  RV --> NOTES
+
+  classDef pane fill:#eef4ff,stroke:#3b6ea5,color:#10243a
+  classDef agent fill:#fff4e6,stroke:#b36b00,color:#3a2500
+  classDef note fill:#fdecea,stroke:#b3261e,color:#3a0d0a
+  classDef write fill:#eefaf0,stroke:#2f7d4f,color:#0f3320
+  class DIR,AM,TM,DM pane
+  class DE,RV agent
+  class BAN note
+  class WRITE write

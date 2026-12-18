@@ -1,29 +1,29 @@
-# harness 差异：hermes
+# harness differences: hermes
 
-共性见 [`COMMON.md`](COMMON.md)，机器事实见 [`../harness_matrix.yaml`](../harness_matrix.yaml)。
+For the common rules see [`COMMON.md`](COMMON.md); for the machine facts see [`../harness_matrix.yaml`](../harness_matrix.yaml).
 
-## 技能与权限
+## Skills and permissions
 
-- 用户级技能目录为 `~/.hermes/skills/`；项目级可用 `.hermes/skills/` 与 `.agents/skills/`，但只在 `skills.trusted_project_dirs` 内加载。首次使用项目技能先 `hermes skills trust`（或把项目根写入该配置）。
-- **用户级铺法（全局可用，免逐项目 trust）**：把已有的 `~/.agents/skills/apdt-*` 软链进 `~/.hermes/skills/`：
+- The user-level skill directory is `~/.hermes/skills/`; the project level can use `.hermes/skills/` and `.agents/skills/`, but they are only loaded inside `skills.trusted_project_dirs`. Before using a project skill for the first time, run `hermes skills trust` (or write the project root into that configuration).
+- **User-level layout (globally available, no per-project trust)**: symlink the existing `~/.agents/skills/apdt-*` into `~/.hermes/skills/`:
   ```bash
   for d in ~/.agents/skills/apdt-*; do ln -sfn "$d" ~/.hermes/skills/"$(basename "$d")"; done
   ```
-  验证：任意目录执行 `hermes skills list | grep apdt-` 应看到 8 个（`Source=local`）。软链指向 `~/.agents/skills` 的整目录软链，最终解析到技能仓，改仓即生效，不必重装。项目级落点仍按 `install-skills.sh` 铺设，两者不冲突（同名时项目级优先）。
-- **第三方技能同样要铺到 `~/.hermes/skills`**：`~/.hermes/skills` 就是矩阵里 hermes 的 `skills.dir_user`，所以 `bash scripts/install-third-party-skills.sh` 会自动覆盖它（13 个技能，幂等；`--check` 校验可读性与 explicit-only 解锁）。漏铺的后果是 `apdt-de` 在 hermes 里拿不到 `tdd` / `implement` / `code-review`，只能标 `[SKILL_UNAVAILABLE]` 降级。
-- 技能调用为 `/<技能名>`；`hermes skills list` 查看已安装技能，`hermes chat -s <技能名>` 可在启动时预加载。
-- 启动命令 `bili hermes -- hermes chat --yolo` 是 yolo（免逐次审批）档，与其余 harness 一致；需要收窄时用保留 `bili hermes --` 前缀的 `APDT_HARNESS_CMD` 显式覆盖并说明原因。`--yolo` 不替代 `hermes skills trust`：项目技能仍需先信任才加载。
-- 项目技能被信任后，`.agents/skills` 与 codex/opencode/pi 共用，不需要重复铺设。
-- **技能落点必须是整目录软链，不能是「真实目录 + 指向目录外的软链」**：hermes 对每个项目 `SKILL.md` 的父目录跑 `skills_guard` 扫描，目录内任何指向目录外的软链都判 `symlink_escape`（critical/traversal），整个技能被隔离 —— 不进技能索引、不进斜杠命令。症状是启动横幅仍报「N project skill(s)」但 `/<技能>` 补全少一个。`install-skills.sh` 已按此铺设（link 模式整目录软链；copy 模式按 `CORE_ITEMS` 复制实体文件）。
-- 扫描结论按内容摘要缓存在 `~/.hermes/cache/project_skill_scans`（跨项目共享，与路径无关）。同一内容即使换了目录布局也会复用旧结论，排查时先删该缓存再复测。
+  Verification: running `hermes skills list | grep apdt-` from any directory should show 8 entries (`Source=local`). The symlinks point at the whole-directory symlink `~/.agents/skills`, which finally resolves to the skill repo, so changing the repo takes effect with no reinstall. The project-level landing point is still laid by `install-skills.sh`, and the two do not conflict (project level wins on a name clash).
+- **Third-party skills must be laid into `~/.hermes/skills` as well**: `~/.hermes/skills` is hermes's `skills.dir_user` in the matrix, so `bash scripts/install-third-party-skills.sh` covers it automatically (13 skills, idempotent; `--check` verifies readability and explicit-only unlocking). Skipping that layout means `apdt-de` cannot get `tdd` / `implement` / `code-review` under hermes and can only degrade with `[SKILL_UNAVAILABLE]`.
+- Skills are invoked as `/<技能名>`; `hermes skills list` shows the installed skills, and `hermes chat -s <技能名>` can preload one at launch.
+- The launch command `bili hermes -- hermes chat --yolo` is the yolo tier (no per-call approval), consistent with the other harnesses; when you need to narrow it, explicitly override with an `APDT_HARNESS_CMD` that keeps the `bili hermes --` prefix and state the reason. `--yolo` does not replace `hermes skills trust`: project skills still need to be trusted before they load.
+- Once project skills are trusted, `.agents/skills` is shared with codex/opencode/pi and needs no duplicate layout.
+- **The skill landing point must be a whole-directory symlink, never "a real directory plus symlinks pointing outside it"**: hermes runs a `skills_guard` scan on the parent directory of each project `SKILL.md`, and any symlink inside the directory pointing outside is judged `symlink_escape` (critical/traversal), isolating the whole skill — it enters neither the skill index nor the slash commands. The symptom is that the startup banner still reports "N project skill(s)" but one `/<技能>` completion is missing. `install-skills.sh` already lays it this way (link mode uses whole-directory symlinks; copy mode copies real files per `CORE_ITEMS`).
+- Scan conclusions are cached by content digest in `~/.hermes/cache/project_skill_scans` (shared across projects and path-independent). Identical content reuses the old conclusion even if the directory layout changed, so delete that cache first when troubleshooting and then re-measure.
 
-## 子代理
+## Subagents
 
-- 原生子代理工具为 `delegate_task`（`goal` / `context` / `tasks`），并发上限读 `delegation.max_concurrent_children`（默认 10）。
-- `delegate_task` 没有技能参数；派发时在 `context` 中给出角色 `SKILL.md` 绝对路径，由子代理 `read`，与 `subagent_skill: read` 一致。
-- 子代理只向派发者回报；不可用时报告能力缺口，不用嵌套进程伪造团队。
+- The native subagent tool is `delegate_task` (`goal` / `context` / `tasks`), and the concurrency ceiling is read from `delegation.max_concurrent_children` (default 10).
+- `delegate_task` has no skill argument; at dispatch (派发) time give the absolute path of the role's `SKILL.md` in `context` for the subagent to `read`, consistent with `subagent_skill: read`.
+- Subagents report only to their dispatcher; when that is unavailable, report the capability gap rather than faking a team with nested processes.
 
-## 门铃与首轮 prompt
+## Doorbell and first-turn prompt
 
-- 首轮 prompt 可用 `hermes chat -q '<text>'` 注入；apdt pane 启动不假定首轮 prompt，按 `first_prompt: false` 先启动、就绪后再发 `/apdt-*` 技能命令。
-- herdr 门铃**只走** `herdr agent prompt`（2026-12-14 用户裁定，「Submit a prompt to an agent」），送达判据是拿到 `agent_prompted`；拿不到即 rc=5 报未送达，**不**退回 `pane send-text` + `pane send-keys enter`（那是敲终端，不是提交 prompt，且输入框被占时 Enter 会被吞）。herdr 不认识该 agent（`agent_not_found` / `agent_not_ready`）时先用 `herdr agent explain <pane>` 定位，再按 [`../ops/runtime.md`](../ops/runtime.md) 处置，仍按 [`../team/03-comms.md`](../team/03-comms.md) 的三步复核。
+- The first-turn prompt can be injected with `hermes chat -q '<text>'`; an apdt pane launch does not assume a first-turn prompt, so with `first_prompt: false` launch first and send the `/apdt-*` skill command once ready.
+- The herdr doorbell goes **only** through `herdr agent prompt` (2026-12-14 user ruling, "Submit a prompt to an agent"), and the delivery criterion is obtaining `agent_prompted`; without it you get rc=5 reporting non-delivery, and you must **not** fall back to `pane send-text` + `pane send-keys enter` (that types into the terminal instead of submitting a prompt, and Enter gets swallowed when the input box is busy). When herdr does not recognise the agent (`agent_not_found` / `agent_not_ready`), locate it first with `herdr agent explain <pane>`, then handle it per [`../ops/runtime.md`](../ops/runtime.md), still following the three-step re-check in [`../team/03-comms.md`](../team/03-comms.md).

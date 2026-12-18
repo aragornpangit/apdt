@@ -1,13 +1,13 @@
-# 可选 harness 适配器
+# Optional harness adapters
 
-## 术语（两轴，不得混用）
+## Terminology (two axes, never mixed)
 
-- **harness** = 承载 agent 的 CLI，共 6 个：`pi-coding-agent` / `codebuddy`(cbc) / `claudecode` / `codex` / `hermes` / `opencode2`。判据：有自己的技能发现目录、slash 前缀、子代理机制与启动档，即矩阵 `harnesses:` 段。
-- **harness 运行平台（harness-runtime-platform）** = 承载 harness 运行的环境，只提供 pane / worktree / 界面 / 编排 / 通信原语，里面跑的仍是某个 harness，**不是 harness**。矩阵分两段、成员各带 `kind`：`runtimes:`（herdr，`kind: pane-runtime`）与 `ades:`（Orca，`kind: ade`）；两段可叠加，不合并成单一枚举。
+- **harness** = the CLI that hosts the agent; there are 6: `pi-coding-agent` / `codebuddy`(cbc) / `claudecode` / `codex` / `hermes` / `opencode2`. The criterion: it has its own skill-discovery directory, slash prefix, subagent mechanism and launch profile (档位) — that is, it appears in the matrix's `harnesses:` section.
+- **harness runtime platform (harness-runtime-platform)** = the environment that hosts the harness's execution; it only provides pane / worktree / UI / orchestration / communication primitives, and what runs inside it is still some harness — **it is not a harness**. The matrix has two sections, each member carrying its own `kind`: `runtimes:` (herdr, `kind: pane-runtime`) and `ades:` (Orca, `kind: ade`); the two sections can be stacked and are never merged into a single enum.
 
-`harness-detect.sh` 只判定 harness，`runtime-detect.sh` 只判定 harness 运行平台；两者正交，不合并成单一枚举。
+`harness-detect.sh` only determines the harness, `runtime-detect.sh` only determines the harness runtime platform; the two are orthogonal and are never merged into a single enum.
 
-实际使用某个平台时读取 [`COMMON.md`](COMMON.md) 与对应一份差异文档：
+When actually using a platform, read [`COMMON.md`](COMMON.md) plus the one matching difference doc:
 
 - [`pi-coding-agent.md`](pi-coding-agent.md)
 - [`codebuddy.md`](codebuddy.md)
@@ -16,15 +16,15 @@
 - [`hermes.md`](hermes.md)
 - [`opencode2.md`](opencode2.md)
 
-技能目录、调用前缀、启动命令和并发能力以 [`../harness_matrix.yaml`](../harness_matrix.yaml) 为唯一机器事实。命名子代理定义有三处：pi-coding-agent 的模板在 `pi-coding-agent-agents/`，claudecode 的 `.claude/agents/` 定义在 `claudecode-agents/`，codebuddy 的定义在 `codebuddy-agents/`（frontmatter 均由契约 `role_tools`/`role_skills` 生成，见 [`pi-coding-agent.md`](pi-coding-agent.md)、[`claudecode.md`](claudecode.md) 与 [`codebuddy.md`](codebuddy.md)）。
+The skill directories, invocation prefixes, launch commands and concurrency capabilities have [`../harness_matrix.yaml`](../harness_matrix.yaml) as their single machine fact. There are three places where named subagent definitions live: pi-coding-agent's templates are in `pi-coding-agent-agents/`, claudecode's `.claude/agents/` definitions are in `claudecode-agents/`, and codebuddy's definitions are in `codebuddy-agents/` (their frontmatter is generated from the contract's (契约) `role_tools`/`role_skills`, see [`pi-coding-agent.md`](pi-coding-agent.md), [`claudecode.md`](claudecode.md) and [`codebuddy.md`](codebuddy.md)).
 
-## 可选 harness 运行平台适配器
+## Optional harness runtime platform adapters
 
-运行平台成员不是 harness：其中运行的仍是上面某个 agent。默认协作不依赖它们；只有实际需要多 pane、终端编排或对应运行平台能力时，才另读适配器。机器事实分别在矩阵 `runtimes:` / `ades:` 段，`harnesses:` 段与 `per_harness` 不变：
+A runtime platform member is not a harness: what runs inside it is still one of the agents above. Default collaboration does not depend on them; read an adapter only when you actually need multi-pane, terminal orchestration or that runtime platform's capabilities. The machine facts live in the matrix's `runtimes:` / `ades:` sections respectively; the `harnesses:` section and `per_harness` are unchanged:
 
-- [`orca.md`](orca.md) —— Orca 运行平台：Orca worktree、编排派发与终端消息映射（`ades.orca`）。
-- herdr 侧（`runtimes.herdr`）见 [`../ops/runtime.md`](../ops/runtime.md)，归 `ops_docs`；`runtime-detect.sh` ⇒ herdr 时启用。
+- [`orca.md`](orca.md) — the Orca runtime platform: Orca worktrees, orchestrated dispatch (派发) and terminal message mapping (`ades.orca`).
+- For the herdr side (`runtimes.herdr`) see [`../ops/runtime.md`](../ops/runtime.md), which belongs to `ops_docs`; enabled when `runtime-detect.sh` ⇒ herdr.
 
-两个运行平台二选一，由 `runtime-detect.sh` 判定后按需读取；都不作为角色开工前置。
+Exactly one of the two runtime platforms is used, decided by `runtime-detect.sh` and read on demand; neither is a prerequisite for a role to start work.
 
-`BACKLOG.md` 是维护资料，不进入角色加载路径。加载角色技能后先按 [`../team/02-runtime.md`](../team/02-runtime.md) 第 1 步探测 harness 与其运行平台；本目录仅在任务需要平台能力时读取。
+`BACKLOG.md` is maintenance material and is not on any role's load path. After loading a role skill, first probe the harness and its runtime platform per step 1 of [`../team/02-runtime.md`](../team/02-runtime.md); this directory is read only when the task needs platform capabilities.

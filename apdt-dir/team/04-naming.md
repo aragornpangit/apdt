@@ -1,65 +1,107 @@
-# 命名约定
+# Naming conventions
 
-项目已有命名规范优先；新增件按本格式，历史件迁移须保留追溯。命名事实的机器可读副本是契约 `naming_contract`，两处不一致以契约为准。
+Existing project naming conventions take precedence; new artifacts follow this format, and migrating historical artifacts
+must preserve traceability. The machine-readable copy of the naming facts is the contract (契约/contract)
+`naming_contract`; when the two disagree, the contract wins.
 
-- 文件名用简短 slug，需求、规格、工单以稳定标识互引；消息序号不得重用；旧件用 `apdt-dir/scripts/migrate-naming.sh`（默认 dry-run，`--apply` 执行）迁移。
-- 时间戳统一 `{YYMMDD}T{HHMM}`（10 位，日期与时刻用 `T` 分隔，例 `251204T1649`）；`NN` 是产物身份，`V{N}` 是同一身份版本，作废号不回收。
-- **需求先行**：不管需求来自用户提交还是问题发现，DIR 先分配需求 `{seq}`（稳定标识，SPEC 名使用 `{seq}.spc-*`）；确认 AC 后由 DIR 用 `to-spec` 直接落 SPEC，SPEC、工单、判据、调研、证据都挂同一个 `{seq}`。
+- File names use a short slug; requirements, specs and tickets reference each other through stable identifiers; message
+  sequence numbers are never reused; old artifacts are migrated with `apdt-dir/scripts/migrate-naming.sh` (dry-run by
+  default, `--apply` to execute).
+- Timestamps are uniformly `{YYMMDD}T{HHMM}` (10 characters, date and time separated by `T`, e.g. `251204T1649`); `NN` is
+  the artifact identity, `V{N}` is the version of that same identity, and retired numbers are never recycled.
+- **Requirements come first**: whether the requirement comes from a user submission or from a discovered problem, DIR first
+  assigns the requirement `{seq}` (a stable identifier; SPEC names use `{seq}.spc-*`); once the AC is confirmed, DIR lands
+  the SPEC directly with `to-spec`, and the SPEC, tickets, criteria, research and evidence all hang off the same `{seq}`.
 
-## 产品文档（DIR）
+## Product documents (DIR)
 
-| 产物 | 形式 | 目录 |
+| Artifact | Form | Directory |
 |---|---|---|
-| 验收标准（AC 前置） | `{seq}.acc-{slug}-{YYMMDD}T{HHMM}-V{N}.yaml` | `docs/pd/acceptance/` |
+| Acceptance criteria (AC prerequisite) | `{seq}.acc-{slug}-{YYMMDD}T{HHMM}-V{N}.yaml` | `docs/pd/acceptance/` |
 | SPEC | `{seq}.spc-{slug}-{YYMMDD}T{HHMM}-V{N}.md` | `docs/pd/spec/` |
-| 测试计划（一份 YAML 两节：`readiness` 判定面 + `plan` 用例表） | `{seq}.tp{NN}-{slug}-{YYMMDD}T{HHMM}-V{N}.yaml` | `docs/test/plan/` |
-| 测试报告 | `{seq}.tr{NN}-{slug}-{YYMMDD}T{HHMM}.md` | `docs/test/report/` |
+| Test plan (one YAML with two sections: `readiness` verdict surface + `plan` case table) | `{seq}.tp{NN}-{slug}-{YYMMDD}T{HHMM}-V{N}.yaml` | `docs/test/plan/` |
+| Test report | `{seq}.tr{NN}-{slug}-{YYMMDD}T{HHMM}.md` | `docs/test/report/` |
 
-- AC 与 SPEC 共用同一 `{seq}`（一个需求对应一个 SPEC；需求太大就拆成多条 `{seq}.ac{NN}`，不拆 SPEC）；DIR 记录用户批准的版本与时间，同时由 DIR 用 `to-spec` 落 SPEC 技术契约（单一写者，DIR 不二次审批）。
-- 验收判据 `{seq}.ac{NN}`：先在 acceptance_criteria 中交用户逐条确认，再写入 SPEC；在同一 `{seq}` 自增不重用。SPEC 判据逐条回指；SPEC 的 sha256 与 testplan 判定面必须双向一致，语义变化走 SPEC `-V{N+1}`。
+- AC and the SPEC share the same `{seq}` (one requirement maps to one SPEC; if a requirement is too big, split it into
+  several `{seq}.ac{NN}`, never split the SPEC); DIR records the user-approved version and time, and at the same time DIR
+  lands the SPEC technical contract with `to-spec` (single writer, DIR does not approve a second time).
+- Acceptance criteria `{seq}.ac{NN}`: first hand them to the user for item-by-item confirmation in acceptance_criteria,
+  then write them into the SPEC; they increment within the same `{seq}` and are never reused. SPEC criteria point back
+  item by item; the SPEC sha256 and the testplan verdict surface must agree in both directions, and a semantic change goes
+  through a SPEC `-V{N+1}`.
 
-## 调研（AM）
+## Research (AM)
 
-| 产物 | 形式 | 目录 |
+| Artifact | Form | Directory |
 |---|---|---|
-| 调研报告（含 Proposal） | `{seq}.ana{NN}-{slug}-{YYMMDD}T{HHMM}-V{N}.md` | `docs/analysisDpt/` |
+| Research report (with Proposal) | `{seq}.ana{NN}-{slug}-{YYMMDD}T{HHMM}-V{N}.md` | `docs/analysisDpt/` |
 
-- 调研维度是**需求级**（2026-12-04 用户裁定）：AM 针对 `{seq}.ac{NN}` 调研，`{seq}` 取自该 SPEC，`.ana{NN}` 在同一 `{seq}` 内自增；AM 亲自按渠道矩阵扫描留痕作为报告输入，不另建工单级调研目录。
+- The research dimension is **requirement-level** (2026-12-04 user ruling): AM researches against `{seq}.ac{NN}`, `{seq}`
+  is taken from that SPEC, and `.ana{NN}` increments within the same `{seq}`; AM scans the channel matrix in person and
+  leaves a trace as report input, and no ticket-level research directory is created.
 
-## 工单（DM）
+## Tickets (DM)
 
-| 产物 | 形式 | 目录 |
+| Artifact | Form | Directory |
 |---|---|---|
-| 工单 | `{seq}.tck{NN}-{slug}-{YYMMDD}T{HHMM}-V{N}.md` | `docs/dev/tickets/` |
+| Ticket | `{seq}.tck{NN}-{slug}-{YYMMDD}T{HHMM}-V{N}.md` | `docs/dev/tickets/` |
 
-- `.tck{NN}` 只在同一 SPEC（同一 `{seq}`）内自增；`{seq}` 取自所属 SPEC（无独立 SPEC 的单票小改，沿用 DIR 指定的需求 `{seq}`）。
-- 历史工单/工单期调研命名（`{seq}.{NN}-ticket-…`、`spc{seq}.tck{NN}.ana{NN}-…`）仅作追溯，不再新建。
+- `.tck{NN}` increments only within the same SPEC (同一 SPEC, the same `{seq}`); `{seq}` is taken from the owning SPEC (a
+  small single-ticket change with no SPEC of its own keeps the requirement `{seq}` that DIR assigned).
+- Historical ticket / ticket-era research names (`{seq}.{NN}-ticket-…`, `spc{seq}.tck{NN}.ana{NN}-…`) are kept for
+  traceability only and are no longer created.
 
-## 交付颗粒（DM）
+## Delivery granularity (DM)
 
-交付粒度是 **SPEC**：同一 SPEC 下的全部 ticket 构成评审集合 `review_set`。评审开始后集合冻结；改变集合即视为新的交付状态。SPEC 是集成、全量测试、合流、push 与回滚的粒度，不是业务验收单元，不能新增或改写 `{seq}.ac{NN}`。
+The delivery granularity is the **SPEC**: all tickets under the same SPEC (同一 SPEC) form the review set `review_set`.
+Once review starts the set is frozen; changing the set counts as a new delivery state. The SPEC is the granularity of
+integration, full test run, merge, push and rollback; it is not a business acceptance unit and must not add or rewrite
+`{seq}.ac{NN}`.
 
-- 每张 ticket 仍有独立的 `{seq}.tck{NN}`、`candidate_commit`、`review_commit`、`merge_commit`；同一 SPEC 共享一次 `push_remote` 目标，交付不另立记录件。
-- 一个 SPEC 只派一个 `apdt-spec-reviewer` session（初判 fresh context，未参与实现），session 内逐票独立 PASS/FAIL/INCONCLUSIVE。遇到非 PASS 保留原判词：DM 核环境/条件，`FAIL` 修复后优先复用原 session 重判（`same-session` + `reused_from` 另存判词），`INCONCLUSIVE` 补齐条件后续跑；原 session 已回收或上下文不可续时才派新 `apdt-spec-reviewer` session（仍须 fresh context）；任一票仍非 PASS 时该 SPEC 不得完成。
-- 证据、review verdict 是控制产物，不是工作颗粒；acceptance_criteria YAML 是 AC 容器。
+- Each ticket still has its own `{seq}.tck{NN}`, `candidate_commit`, `review_commit` and `merge_commit`; tickets of the
+  same SPEC share one `push_remote` target, and delivery creates no separate record artifact.
+- Only one `apdt-spec-reviewer` session is dispatched per SPEC (first pass in fresh context, not involved in the
+  implementation), and within that session each ticket is judged independently PASS/FAIL/INCONCLUSIVE. On a non-PASS the
+  original verdict is kept: DM checks the environment (环境) / conditions, a `FAIL` is preferably re-judged in the original
+  session after the fix (`same-session` + `reused_from` stores the verdict separately), an `INCONCLUSIVE` continues after
+  the conditions are completed; only when the original session has been reclaimed or its context cannot be continued is a
+  new `apdt-spec-reviewer` session dispatched (still fresh context); while any ticket is not PASS, that SPEC must not be
+  completed.
+- Evidence and review verdicts are control artifacts, not working granularity; the acceptance_criteria YAML is the AC
+  container.
 
-## 证据与续接
+## Evidence and continuation
 
-- 证据：`{seq}.ev{NN}-{slug}-{YYMMDD}T{HHMM}`（目录或文件）。
-- TM 属 lean 六角色常驻 pane；lean 无 TE，TM 直接写 `docs/dev/evidence/` 并对 testplan 给 PASS/FAIL/INCONCLUSIVE；原始证据必须随 ticket 的 `evidence_commit` 入库。
+- Evidence: `{seq}.ev{NN}-{slug}-{YYMMDD}T{HHMM}` (directory or file).
+- TM is one of the six lean roles and a resident pane; lean has no TE, TM writes `docs/dev/evidence/` directly and gives
+  PASS/FAIL/INCONCLUSIVE on the testplan; raw evidence must be committed with the ticket's `evidence_commit`.
 
-- 继承关系：AC 与 SPEC 共用 `{seq}`；ticket 与 ana 的 `{seq}` 都取自所属 SPEC。调研是需求级，ana 不携带父 ticket 号。本继承关系由 A19 门真扫产物文件名校验（断链即 FAIL）。
+- Inheritance: AC and the SPEC share `{seq}`; the `{seq}` of a ticket and of an ana are both taken from the owning SPEC.
+  Research is requirement-level, so an ana carries no parent ticket number. This inheritance is really scanned by the A19
+  gate (门/gate) against artifact file names (a broken link is FAIL).
 
-## 保留字
+## Reserved words
 
-- 产物保留段以契约 `naming_contract.reserved` 为准：`ev` / `tck` / `ana` / `spc` / `tp` / `tr`。AC 标识段 `ac`、AC 容器段 `acc` 另用，不属于产物保留段；带字母的段永不作票号。`NN` 从 01 起、同空间自增、作废不回收。
-- 历史沿革：`tp` / `tc` / `tr` 曾随测试线 2026-11-26 移出而退役。2026-12-07 `apdt-tm` 升为常驻 pane 并接回测试线编排后，`tp` / `tr` 重新启用；`tc`（独立用例文件）同日再退役——用例表并入计划正文，计划是用例的唯一索引，不再一用例一文件。同日 `vrg` 也退役：readiness 并入 testplan 的第 1 节，不再有独立的验证就绪矩阵文件（`docs/dev/verification/` 一并退役），testplan 因此带 `-V{N}` 升版段——补用例时 V1→V2。角色名 2026-12-10 由旧长名改为短名 `apdt-tm`，旧名进契约 `naming.legacy_role_names`，安装器据此清理旧目录（不留别名、不留软链）。
+- The reserved artifact segments follow the contract `naming_contract.reserved`: `ev` / `tck` / `ana` / `spc` / `tp` /
+  `tr`. The AC identifier segment `ac` and the AC container segment `acc` are separate and are not reserved artifact
+  segments; a segment with letters is never used as a ticket number. `NN` starts at 01, increments within its own space and
+  is never recycled after retirement.
+- History: `tp` / `tc` / `tr` were retired when the test line moved out on 2026-11-26. On 2026-12-07, after `apdt-tm` was
+  promoted to a resident pane and took back test-line orchestration, `tp` / `tr` were re-enabled; `tc` (a standalone case
+  file) was retired again the same day — the case table is merged into the plan body, the plan is the only index of cases,
+  and there is no longer one file per case. `vrg` was retired the same day as well: readiness is merged into section 1 of
+  the testplan, there is no longer a standalone verification-readiness matrix file (`docs/dev/verification/` is retired
+  too), and the testplan therefore carries a `-V{N}` version segment — V1→V2 when cases are added. Role names changed on
+  2026-12-10 from the old long names to the short name `apdt-tm`; the old names went into the contract
+  `naming.legacy_role_names`, and the installer cleans up the old directories accordingly (no aliases, no symlinks).
 
-## 序号空间（两套，别混）
+## Sequence spaces (two of them, never mix)
 
-| 空间 | 形式 | 谁分配 | 范围 |
+| Space | Form | Who allocates | Range |
 |---|---|---|---|
-| 需求序号 | `{seq}.ac{NN}`、`{seq}.acc`、`{seq}.spc`、`{seq}.tp{NN}`、`{seq}.tck{NN}`、`{seq}.ana{NN}`、`{seq}.ev{NN}` | 人工按本文件 | 全项目自增，跨目录同号即同一需求 |
-| 公告板序号 | `#000123` | `board-append.sh` | 全项目连续 |
+| Requirement sequence | `{seq}.ac{NN}`, `{seq}.acc`, `{seq}.spc`, `{seq}.tp{NN}`, `{seq}.tck{NN}`, `{seq}.ana{NN}`, `{seq}.ev{NN}` | manually per this file | increments project-wide; the same number across directories is the same requirement |
+| Bulletin board sequence | `#000123` | `board-append.sh` | continuous project-wide |
 
-- 两者不得互相顶替：`#000123` 永远不是票号，`089.tck02` 永远不是板序号；板序号空洞或重号即缺陷，`board-verify.sh` 必须报 `SEQ-GAP` / `SEQ-DUP`。收件箱见 [`../ops/comms.md`](../ops/comms.md)，机检见 [`09-check.md`](09-check.md)。
+- The two must never substitute for each other: `#000123` is never a ticket number, `089.tck02` is never a board sequence
+  number; a gap or duplicate in the board sequence is a defect, and `board-verify.sh` must report `SEQ-GAP` / `SEQ-DUP`.
+  The inbox is in [`../ops/comms.md`](../ops/comms.md), the machine checks are in [`09-check.md`](09-check.md).

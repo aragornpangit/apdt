@@ -1,25 +1,25 @@
-# 可选：第三方技能与 MCP 点名表
+# Optional: third-party skill and MCP naming table
 
-项目启用本适配器后才读取；通用工具口径见 [`../team/03-comms.md`](../team/03-comms.md)。本表约束**派发者**，不改写角色 `SKILL.md`：派发对应角色时，必须在 prompt 中按名写出下表技能/MCP。B 增强版另行把「必用技能 + 降级」写进每个角色 `SKILL.md` 并由 A6f 机检复核，两处不冲突：本表管派发点名，SKILL.md 管角色自带要求。
+Read this only after the project has enabled this adapter; the general tool conventions are in [`../team/03-comms.md`](../team/03-comms.md). This table constrains the **dispatcher** (派发者) and does not rewrite a role's `SKILL.md`: when dispatching the corresponding role, the prompt must name the skills/MCP below by name. The enhanced B variant separately writes "required skills + degradation" into each role's `SKILL.md` and has the A6f machine check re-verify it; the two do not conflict — this table governs naming at dispatch time, `SKILL.md` governs what the role carries with it.
 
-| 角色技能 | 派发者点名 / 角色使用 | 用途 |
+| Role skill | Dispatcher names / role uses | Purpose |
 |---|---|---|
-| `apdt-dir` | `grilling`、`to-spec`（需要澄清时必用 `grilling`，落 SPEC 必用 `to-spec`；`grill-me`、`grill-with-docs` 按需；`handoff` 仅用户显式触发） | 需求问穿、方案与文档交叉拷问、SPEC 落盘、同角色跨 session 续接 |
-| `apdt-dm` | `to-tickets`、`implement-spec`（`handoff` 仅用户显式触发） | 评估输入并拆成多张 ticket；`implement-spec` 在 to-tickets 之后按 task graph / frontier 编排整份 SPEC 的派活（merge/push 仍归 DM）；上下文将满时由同角色在后续 session 续接 |
-| `apdt-de` | `implement`、`tdd`、`code-review` | `implement` 单票完整闭环（内部调 `tdd` 红绿 + 末尾 `code-review` 作作者自检 + commit）；`tdd` 下位必用，红绿循环不得跳过；作者自检 rc/证据随票面回报，不写权威判词 |
-| `apdt-spec-reviewer` | 无必用（`handoff` 仅用户显式触发） | 按 SPEC 逐票独立评审、核验证据与门读数并写 `docs/dev/reviews/` 权威判词（`PASS/FAIL/INCONCLUSIVE`） |
-| `apdt-tm` | 无必用（`handoff` 仅在用户显式触发同角色跨 session 时使用） | readiness matrix、设备矩阵、纵向交付链、直接执行采集与测试计划/报告 |
-| `apdt-am` | 无必用（`handoff` 仅用户显式触发） | 按渠道亲自取证、复核与汇总整合；同角色跨 session 续接 |
+| `apdt-dir` | `grilling`, `to-spec` (`grilling` is required whenever clarification is needed, `to-spec` is required to land the SPEC; `grill-me` and `grill-with-docs` as needed; `handoff` only when the user triggers it explicitly) | Questioning a requirement to the bottom, cross-examining a plan against the docs, landing the SPEC on disk, resuming the same role across sessions |
+| `apdt-dm` | `to-tickets`, `implement-spec` (`handoff` only when the user triggers it explicitly) | Assessing the input and splitting it into several tickets; `implement-spec` then orchestrates the dispatch (派发) of the whole SPEC along the task graph / frontier after to-tickets (merge/push still belong to DM); when the context is about to fill up, the same role resumes in a later session |
+| `apdt-de` | `implement`, `tdd`, `code-review` | `implement` closes a single ticket end to end (internally calling `tdd` red-green, then `code-review` at the end as the author's self-check, then commit); `tdd` is required at the lower level and the red-green loop must not be skipped; the author self-check rc and evidence are reported with the ticket and are not an authoritative verdict (判词) |
+| `apdt-spec-reviewer` | None required (无必用) (`handoff` only when the user triggers it explicitly) | Independently reviewing each ticket against the SPEC, verifying evidence and gate (门) readings, and writing the authoritative verdict (判词) `PASS/FAIL/INCONCLUSIVE` under `docs/dev/reviews/` |
+| `apdt-tm` | None required (无必用) (`handoff` is used only when the user explicitly triggers a same-role cross-session resume) | Readiness matrix, device matrix, vertical delivery chain, and directly executing collection and the test plan/report |
+| `apdt-am` | None required (无必用) (`handoff` only when the user triggers it explicitly) | Gathering evidence first-hand per channel, cross-checking and consolidating; resuming the same role across sessions |
 
-角色→技能的机器可读映射在契约 `third_party_skills.role_skills`（A6f 正向机检从此读，不写死在脚本里）。技能名与上游 mattpocock/skills 目录名一致；上游无 `to-prd`，SPEC 由 DIR 用 `to-spec` 落盘（`spec_owner: apdt-dir`）。
+The machine-readable role→skill mapping is the contract's (契约) `third_party_skills.role_skills` (the A6f forward machine check reads from there rather than hardcoding it in a script). Skill names match the upstream mattpocock/skills directory names; upstream has no `to-prd`, so the SPEC is landed by DIR with `to-spec` (`spec_owner: apdt-dir`).
 
-## 仓内 vendored 技能
+## Skills vendored in the repo
 
-2026-11-19~2026-12-14 曾有 REA 配套技能 `reverse-engineer-anything/` 随仓分发。**2026-12-14 用户裁定彻底解耦 REA**：该目录、契约 `third_party_skills.vendored` 条目、`mcp_channels` 登记、安装链与门/测试引用均已移除（见 `apdt-dir/CHANGELOG.md`）。契约 `vendored` 保留空表作为将来同类技能的登记位，A6m 门同时承担「禁止 REA 回流」护栏。
+From 2026-11-19 to 2026-12-14 the REA companion skill `reverse-engineer-anything/` shipped with the repo. **On 2026-12-14 the user ruled to decouple REA completely**: that directory, the contract's `third_party_skills.vendored` entry, the `mcp_channels` registration, the install chain and the gate/test references have all been removed (see `apdt-dir/CHANGELOG.md`). The contract's `vendored` keeps an empty table as a registration slot for similar skills in the future, and the A6m gate doubles as the guardrail that keeps REA from flowing back in.
 
-## Android 项目条件依赖（DM / DE）
+## Conditional dependencies for Android projects (DM / DE)
 
-只有 Android 项目启用。这两个角色开工前须确认 `android-cli`、Android skills 集合和 platform-tools；非 Android 项目不安装、不阻塞。
+Android projects only. Before starting work, these two roles must confirm `android-cli`, the Android skills collection and platform-tools; non-Android projects neither install them nor block on them.
 
 ```bash
 # 获取 Android 官方技能仓（也可由维护者集中准备）
@@ -30,5 +30,5 @@ android skills add --all --project=<Android项目根>
 adb --version
 ```
 
-- 来源：`https://github.com/android/skills`；真实技能 `android-cli` 位于 `devtools/android-cli/`。`android-skills` 是技能集合/插件名，**不存在名为 `android-skill` 的统一目录**。
-- platform-tools 官方下载：`https://developer.android.com/tools/releases/platform-tools`；`adb` 不可用标 `[SKILL_UNAVAILABLE]` 并沿 DM 回报线协调安装。
+- Source: `https://github.com/android/skills`; the real skill `android-cli` lives at `devtools/android-cli/`. `android-skills` is the name of the skill collection/plugin — **there is no single directory called `android-skill`**.
+- Official platform-tools download: `https://developer.android.com/tools/releases/platform-tools`; if `adb` is unavailable, mark it `[SKILL_UNAVAILABLE]` and coordinate the install along the DM reporting line.

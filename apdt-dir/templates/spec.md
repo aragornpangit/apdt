@@ -1,33 +1,33 @@
-# SPEC 模板（9.0.0：单一路径 + 验证面唯一来源；TM 只在 device 轨产 testplan）
+# SPEC template (9.0.0: single path + single source of truth for the verification surface; TM produces a testplan only on the device track)
 
-> 二级标题固定四处、顺序固定：`## 需求` → `## 验证面` → `## 方案` → `## 判据`。
-> `## 需求溯源（grill）` 固定在 `## 需求` 之前：DIR 用 grilling 问穿 → DIR 用 to-spec 落进 SPEC（SPEC 单一写者）→ 用户批准需求正文时核对。
-> `## 验证面` 只放一个 ` ```yaml verification ` 围栏块，键名沿用 test-plan.schema 的 `readiness_*`。
-> `spec` / `spec_sha256` 不在块内（自己引用自己无意义）；device 轨仍另写 testplan。
-> 本表不复述 AC 文案，只引用 `spec_ac`；场景、用户结果与判定条件以 acceptance_criteria 指向的 AC 文件为准。
+> The four second-level headings are fixed, in a fixed order: `## 需求` → `## 验证面` → `## 方案` → `## 判据`.
+> `## 需求溯源（grill）` is fixed before `## 需求`: DIR grills the requirement through with grilling → DIR writes it into the SPEC with to-spec (the SPEC has a single writer) → checked when the user approves the requirement body.
+> `## 验证面` holds exactly one ` ```yaml verification ` fenced block, with key names carried over from `readiness_*` in test-plan.schema.
+> `spec` / `spec_sha256` do not go inside the block (referencing yourself is meaningless); the device track still writes a separate testplan.
+> This table does not restate the AC wording, it only references `spec_ac`; scenarios, user outcomes and verdict conditions are whatever the AC file pointed to by acceptance_criteria says.
 
 # {seq} · {slug}（SPEC V1）
 
 ## 背景
 
-<!-- 背景与约束 -->
+<!-- Background and constraints -->
 
 ## 需求溯源（grill）
 
-grill: yes            # yes | none；none 时必须写一行 reason
+grill: yes            # yes | none; with none you must add a reason line
 rounds:
-  - 问: <被追问的关键问题>
-    用户裁定: <用户原话或要点>
-    未采纳: <被否方案 + 原因>
-未决: <仍未闭合的问题；无则写「无」>
+  - 问: <the key question that was pressed>
+    用户裁定: <the user's own words or key points>
+    未采纳: <the rejected option + why>
+未决: <questions still open; write "none" if there are none>
 
 ## 需求
 
-<!-- 原 PRD 四节：目标 / 用户场景 / 范围外 / 开放问题 -->
-- 目标：
-- 用户场景：
-- 范围外：
-- 开放问题：
+<!-- The four original PRD sections: goal / user scenarios / out of scope / open questions -->
+- Goal:
+- User scenarios:
+- Out of scope:
+- Open questions:
 
 ## 验证面
 
@@ -56,8 +56,8 @@ verification:
 
 ## 方案
 
-<!-- 技术方案、边界、依赖 -->
+<!-- Technical approach, boundaries, dependencies -->
 
 ## 判据
 
-<!-- 逐条可测判据与 {seq}.acNN 对应关系 -->
+<!-- Testable criteria one by one and how they map to {seq}.acNN -->

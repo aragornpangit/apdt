@@ -1,62 +1,145 @@
-# 通用工作流
+# General workflow
 
-主链：**用户 ↔ DIR → DM → DE（code-review 作者自检）/ apdt-spec-reviewer（独立评审判词）→ DM 交付**；测试线旁挂 **DIR → TM**（TM 直接执行采集并出报告；AM 亲自取证；SPEC 由 DIR 落盘），device 轨 DIR 拿到 TM 的测试报告后才签收 AC；**纯软件轨 DIR 直接签收 AC，不需要 TM 报告**（证据 = `apdt-spec-reviewer` 逐票判词齐全 + 合流后门通过；`software_track_ac_signoff.requires_tm_report: false`）。按任务插入 AM；不为常规工作串完整团队。
+Main chain: **User ↔ DIR → DM → DE (code-review author self-check) / apdt-spec-reviewer (independent review verdict) → DM
+delivery**; the test line hangs off the side as **DIR → TM** (TM runs the collection directly and issues the report; AM
+gathers evidence in person; the SPEC is landed by DIR), and on the device track DIR signs off AC only after receiving TM's
+test report; **on the pure software track DIR signs off AC directly and needs no TM report** (evidence = complete
+per-ticket `apdt-spec-reviewer` verdicts + post-merge gate pass; `software_track_ac_signoff.requires_tm_report: false`).
+Insert AM per task; do not string the whole team together for routine work.
 
-## 默认路径（3 阶段）
+## Default path (3 阶段 / three phases)
 
-apdt 独立 toolkit 只有 lean 一档，三个执行阶段固定。
+The standalone apdt toolkit has only the lean profile, and the three execution phases (阶段/phase) are fixed.
 
-1. **定义**：DIR 确认目标、范围外与验收口径。小改动把 AC 写进 ticket；完整需求先落 `docs/pd/acceptance/` 的 AC 并交用户确认，SPEC 正文含 `## 需求` 节。**SPEC 由 DIR 直接用 `to-spec` 落盘**（`spec_owner: apdt-dir`），落盘即完成、不再审批。
-2. **实施**：DM 用 `to-tickets` 拆到 `docs/dev/tickets/`，整份 SPEC 多票时接着用 `implement-spec` 按 task graph / frontier 编排派活（每票仍由 DM 以显式 `--base` 建 worktree、按 SPEC 集成，merge/push 只归 DM）；DE 以 `implement` 作单票闭环（内部按 `tdd` 红绿，末段 `code-review` 仅作作者自检并留 rc/证据）并一票一 commit；作者自检不写权威判词。
-3. **评审与交付**：DM 以同一 SPEC 下的全部 ticket 为评审集合（`review_set`），派一个未参与该 SPEC 任一票实现的 `apdt-spec-reviewer`（初判 fresh context；返工重判优先复用原 session）逐票判 `PASS/FAIL/INCONCLUSIVE` 并把权威判词写入 `docs/dev/reviews/`；DE 的 `code-review` 只是作者自检。DM 可在部分票完成时做 **per-SPEC 早期集成冒烟**（跑 SPEC `smoke:`，`integration.early_smoke`；不替代 ③ 合流后门）。全票 PASS 后按四段次序收尾：**①（条件）SPEC 级终审** → **② merge** → **③ 合流后重跑门** → **④ push**（细节见下）。
-   - **① SPEC 级终审（条件步骤）**：契约 `spec_delivery.final_review` 默认 `none`，只有命中触发条件（`cross_ticket_architecture` 跨票架构 / `shared_contract` 共享契约 / `high_risk` 高风险）才执行——全票 `PASS` 后、merge 前派一次新的 `apdt-spec-reviewer` session（fresh context，未参与本 SPEC 任一票），输入换成 `main...<集成分支>` 全量 diff 加 SPEC，只查三件：架构与 SPEC 一致、跨票重复实现、`{seq}.ac{NN}` 判据覆盖。终审不改代码，发现问题退回责任票。**不设机检**（全量 diff 无法可靠机判）。未命中触发条件时跳过本步，直接进 ②。
-   - **② merge**：DM 在该 SPEC 的 integration 分支（集成分支）上做一次 merge（不按单票 merge）。
-   - **③ 合流后重跑门**：merge 之后、push 之前，**必须在集成分支上重跑** `bash apdt-dir/bin/apdt verify --full <项目根>`（全部门；维护仓另含单测 + 负控，消费仓另跑 `.apdt/project-verify.sh`，默认 strict 语义：应执行却 SKIP 是证据缺口）；SPEC 写了 `smoke:` 的一并执行该命令并核对期望退出码。任一段 FAIL 就不得 push（`revert` 是四权之一，不自动执行，由 DM 按授权处置）。
-   - **④ push**：只推 GitLab 远程，一次 push；ticket 从 `REVIEW` 统一转 `DONE`。
+1. **Define**: DIR confirms the goal, what is out of scope and the acceptance wording. For a small change the AC goes into
+   the ticket; for a full requirement, first land the AC in `docs/pd/acceptance/` and hand it to the user for
+   confirmation, and the SPEC body carries a `## 需求` section. **The SPEC is landed by DIR directly with `to-spec`**
+   (`spec_owner: apdt-dir`); landing completes it, with no further approval.
+2. **Build**: DM splits tickets with `to-tickets` into `docs/dev/tickets/`, and when one SPEC has several tickets it then
+   uses `implement-spec` to orchestrate dispatch by task graph / frontier (each ticket is still given its worktree by DM
+   with an explicit `--base` and integrated per SPEC, and merge/push belong to DM only); DE closes a single ticket with
+   `implement` (internally red-green per `tdd`, with `code-review` at the end only as an author self-check leaving rc /
+   evidence) and commits one ticket at a time; the author self-check writes no authoritative verdict.
+3. **Review and deliver**: DM takes all tickets under the same SPEC (同一 SPEC) as the review set (`review_set`) and
+   dispatches one `apdt-spec-reviewer` that did not implement any ticket of that SPEC (first pass in fresh context; rework
+   re-judgement preferably reuses the original session) to judge each ticket `PASS/FAIL/INCONCLUSIVE` and write the
+   authoritative verdict into `docs/dev/reviews/`; DE's `code-review` is only an author self-check. When some tickets are
+   done, DM may run a **per-SPEC early integration smoke** (早期集成冒烟; runs the SPEC `smoke:`,
+   `integration.early_smoke`; it does not replace the post-merge gate of ③). Once all tickets PASS, close in four steps in
+   order: **① (conditional) SPEC-level final review** → **② merge** → **③ re-run gates after merging** → **④ push**
+   (details below).
+   - **① SPEC-level final review (conditional step)**: the contract `spec_delivery.final_review` defaults to `none` and is
+     executed only when a trigger condition is hit (`cross_ticket_architecture` / `shared_contract` / `high_risk`) — after
+     all tickets are `PASS` and before merge, dispatch one new `apdt-spec-reviewer` session (fresh context, not involved in
+     any ticket of this SPEC) whose input is the full `main...<integration branch>` diff plus the SPEC, checking only three
+     things: architecture consistent with the SPEC, duplicated implementation across tickets, and coverage of the
+     `{seq}.ac{NN}` criteria. The final review changes no code and returns problems to the responsible ticket. **No machine
+     check is defined for it** (a full diff cannot be judged reliably by machine). When no trigger condition is hit, skip
+     this step and go straight to ②.
+   - **② merge**: DM performs one merge on that SPEC's integration branch (never a per-ticket merge).
+   - **③ Re-run gates after merging**: after merge and before push, it is **mandatory to re-run**
+     `bash apdt-dir/bin/apdt verify --full <项目根>` **on the integration branch** (all gates; the maintenance repo also
+     includes unit tests + negative controls, and a consuming repo additionally runs `.apdt/project-verify.sh`, strict
+     semantics by default: a SKIP that should have executed is an evidence gap); if the SPEC declares `smoke:`, run that
+     command as well and check the expected exit code. If any segment FAILs, push is not allowed (`revert` is one of the
+     four powers, is never automatic, and is handled by DM under authorization).
+   - **④ push**: push only to the GitLab remote, one single push; tickets move from `REVIEW` to `DONE` together.
 
-   为什么 ③ 不能省：全票 PASS 只证明各自票内的真值，跨票合并后的树是**新对象**——它可以编译失败、可以重复定义、可以让两条各自绿的判据互相抵消。只跑一次「合流前」的门等于用合流前的证据给合流后的树签收。
+   Why ③ cannot be skipped: all tickets PASS only proves the truth inside each ticket, while the tree after merging
+   tickets is a **new object** — it can fail to compile, can define things twice, and can let two individually green
+   criteria cancel each other out. Running the gate only once "before merging" means signing off the post-merge tree with
+   pre-merge evidence.
 
-非 PASS 时保留既有判词，不覆盖旧判词。返工按下面的回路走，三步都要留痕（**票面置态下放给 DE**，DM 不再读判词正文代写）。**返工熔断**：同一票 `FAIL`/`INCONCLUSIVE` 累计满 2 轮（`rework_breaker.max_rounds: 2`）即熔断——票置 `BLOCKED`，DM 升级 DIR 裁决（改判据/拆票/降范围/接受风险），不得无界往返：
+On a non-PASS the existing verdict is kept and old verdicts are never overwritten. Rework follows the loop below, and all
+three steps must leave a trace (**setting the ticket state is delegated to DE**; DM no longer reads the verdict body and
+writes on DE's behalf). **Rework circuit breaker** (熔断): once the same ticket accumulates 2 rounds of
+`FAIL`/`INCONCLUSIVE` (`rework_breaker.max_rounds: 2`), it trips — the ticket is set to `BLOCKED` and DM escalates to DIR
+for a ruling (change criteria / split the ticket / reduce scope / accept the risk); unbounded ping-pong is not allowed:
 
-1. **DM 派 DE 修复**：判 `FAIL` 的票由 DM 派 DE（原 DE 新 session 或新 DE），仍在原 worktree 与原功能分支上改，一票一 commit；派单附判词路径。
-2. **DE 置态并修复**：DE 收到修复派单后把票置 `REOPEN` 并写 `reopen_reason` 指回该条判词（`review_commit` 或 `evid` 路径）；修完更新 `candidate_commit`，把票改回 `REVIEW`。DE 不判自己修得对不对，也不得把票直接推进到 `DONE`。
-3. **DM 复用原 apdt-spec-reviewer 重判**：票回到 `REVIEW` 后 DM 优先复用原 `apdt-spec-reviewer` session 重判（`same-session`，`reused_from` 指回上一版判词，判词按版本另存）；原 session 已回收或上下文不可续时才派新 session（fresh context，仍未参与该 SPEC 任一票实现）。上一轮判词保留，不覆盖、不回写。
+1. **DM dispatches DE to fix**: a ticket judged `FAIL` is fixed by a DE dispatched by DM (the original DE in a new session
+   or a new DE), still in the original worktree and on the original feature branch, one commit per ticket; the dispatch
+   attaches the verdict path.
+2. **DE sets the state and fixes**: after receiving the fix dispatch, DE sets the ticket to `REOPEN` and writes
+   `reopen_reason` pointing back to that verdict (`review_commit` or `evid` path); after the fix it updates
+   `candidate_commit` and moves the ticket back to `REVIEW`. DE does not judge whether its own fix is right, and must not
+   push the ticket straight to `DONE`.
+3. **DM re-judges with the original apdt-spec-reviewer**: once the ticket is back in `REVIEW`, DM preferably reuses the
+   original `apdt-spec-reviewer` session to re-judge (复用原 session; `same-session`, `reused_from` points back to the
+   previous verdict version, and verdicts are stored per version); only when the original session has been reclaimed or its
+   context cannot be continued is a new session dispatched (fresh context, still not involved in implementing any ticket of
+   that SPEC). The previous round's verdict is kept, never overwritten or written back.
 
-判 `INCONCLUSIVE` 的票不置 `REOPEN`——那是环境/证据问题，不是实现缺陷（但计入熔断轮次）：DM 先核 `candidate_commit`、环境/设备/依赖与证据完整性，补齐条件后**优先让原 `apdt-spec-reviewer` session 续跑重判**；原 session 已回收或上下文不可续时，才派新 `apdt-spec-reviewer` session（fresh context）。
+A ticket judged `INCONCLUSIVE` is not set to `REOPEN` — that is an environment (环境) / evidence problem, not an
+implementation defect (but it counts toward the circuit-breaker rounds): DM first checks `candidate_commit`, the
+environment / device / dependencies and the completeness of the evidence, and once the conditions are completed it
+**preferably lets the original `apdt-spec-reviewer` session continue and re-judge** (续跑); only when the original session
+has been reclaimed or its context cannot be continued is a new `apdt-spec-reviewer` session dispatched (fresh context).
 
-**`apdt-spec-reviewer` 判词不得被 DM 改判；返工也不得由 DM 代 DE 提交**——DM 只有提交权，没有写权。改 SPEC 的评审集合即进入新的交付状态。
+**The `apdt-spec-reviewer` verdict must never be re-judged by DM, and rework must never be committed by DM on DE's
+behalf** — DM only has commit authority, not write authority (写权/write authority). Changing the SPEC's review set enters
+a new delivery state.
 
-## device 轨（review_deliver 内的条件分支，不是阶段）
+## Device track (a conditional branch inside review_deliver, not a phase)
 
-需要设备/性能/注入实验时，在 `review_deliver` 阶段内按 READY testplan、资源锁与证据目录执行：TM（由 DIR 派）按资源占用编排设备窗口并直接执行采集、落 `docs/dev/evidence`，按测试计划给 `PASS/FAIL/INCONCLUSIVE`，不判 ticket/AC。软件轨不需要 testplan，验证面唯一来源是 SPEC 的 `## 验证面` yaml 块（A14 分轨校验）。
+When device / performance / injection experiments are needed, execute inside the `review_deliver` phase per a READY
+testplan, resource locks and evidence directories: TM (dispatched by DIR) schedules device windows by resource occupancy,
+runs the collection directly, writes `docs/dev/evidence`, and gives `PASS/FAIL/INCONCLUSIVE` per the test plan, without
+judging tickets or AC. The software track needs no testplan; the only source of the verdict surface is the SPEC's
+`## 验证面` yaml block (A14 checks the tracks separately).
 
-## 交付颗粒
+## Delivery granularity
 
-工作颗粒固定为 **`{seq}.ac{NN}`、SPEC、ticket**。三者分别承载验收原子、产品目标与技术契约、实现判词；集成、测试、合流、push 与回滚的粒度是 SPEC（同一 SPEC 下的全部 ticket）。
+The working granularity is fixed as **`{seq}.ac{NN}`, SPEC, ticket**. The three carry respectively the acceptance atom, the
+product goal plus technical contract, and the implementation verdict; the granularity of integration, testing, merge, push
+and rollback is the SPEC (all tickets under the same SPEC).
 
-角色主责颗粒：DIR 管 `{seq}.ac{NN}` 的最终闭环并签收用户批准的需求正文；DM 管 `{seq}.tck{NN}`，交付粒度为 SPEC；DE 管单张 `{seq}.tck{NN}`；`apdt-spec-reviewer` 以同一 SPEC 的票集合为范围、以 `{seq}.tck{NN}` 为判词颗粒。SPEC 由 DIR 用 `to-spec` 落盘，不属于上述任一角色的主责颗粒。
+Role responsibility granularity (角色主责颗粒): DIR owns the final closure of `{seq}.ac{NN}` and signs off the
+user-approved requirement text; DM owns `{seq}.tck{NN}` with the SPEC as delivery granularity; DE owns a single
+`{seq}.tck{NN}`; `apdt-spec-reviewer` scopes itself to the ticket set of the same SPEC (同一 SPEC) with `{seq}.tck{NN}` as
+verdict granularity. The SPEC is landed by DIR with `to-spec` and belongs to no role's primary responsibility granularity
+above.
 
-evidence、review verdict 是控制产物，不是工作颗粒；acceptance_criteria YAML 是 AC 的版本化容器。评审开始后 `review_set` 冻结，变更即产生新的交付状态。权威 review verdict 由 `apdt-spec-reviewer` 单写；作者 DE 的 `code-review` 自检不占 `docs/dev/reviews/`。
+Evidence and review verdicts are control artifacts, not working granularity; the acceptance_criteria YAML is the
+versioned container of the AC. Once review starts, `review_set` is frozen and any change produces a new delivery state.
+The authoritative review verdict is written by `apdt-spec-reviewer` alone; the author DE's `code-review` self-check does
+not occupy `docs/dev/reviews/`.
 
-## 验收处置（条件化）
+## Acceptance disposition (conditional)
 
-直通 PASS 以工单 commit 与 push 闭环，不要求额外的处置表。出现非 PASS、`ACCEPTED-RISK`、范围变化、`DEFERRED`/`MUST-NOW` 或用户要求审计轨迹时，DM 才落 `docs/handoff/{seq}-disposition-{YYMMDD}T{HHMM}-V{N}.tsv`，DIR 逐条裁决，DE 只核对证据。
+A straight-through PASS closes with the ticket commit and push and requires no extra disposition table. Only when a
+non-PASS, `ACCEPTED-RISK`, a scope change, `DEFERRED`/`MUST-NOW` or a user request for an audit trail appears does DM write
+`docs/handoff/{seq}-disposition-{YYMMDD}T{HHMM}-V{N}.tsv`, DIR rules item by item, and DE only checks the evidence.
 
-- 状态只允许 `PASS / FAIL / OUT-OF-SCOPE / ACCEPTED-RISK / DEFERRED / MUST-NOW`。
-- 只有 `FAIL` / `MUST-NOW` 阻断签收；`DEFERRED` 必须带 `owner + due + risk`。
-- `OUT-OF-SCOPE` 必须有用户裁定与理由，不得改写为 PASS；`ACCEPTED-RISK` 必须写风险句。
-- `PASS` 必须有可复核 evidence；不得删除非阻断行，也不得用局部 PASS 冒充整条 AC。
+- The only allowed states are `PASS / FAIL / OUT-OF-SCOPE / ACCEPTED-RISK / DEFERRED / MUST-NOW`.
+- Only `FAIL` / `MUST-NOW` block sign-off; `DEFERRED` must carry `owner + due + risk`.
+- `OUT-OF-SCOPE` must have a user ruling and a reason and must not be rewritten as PASS; `ACCEPTED-RISK` must state the
+  risk in a sentence.
+- `PASS` must have re-checkable evidence; non-blocking rows must not be deleted, and a partial PASS must not be passed off
+  as a whole AC.
 
-需要时运行 `bash apdt-dir/checks/32-a13-disposition.sh`。
+Run `bash apdt-dir/checks/32-a13-disposition.sh` when needed.
 
-## 产物最小字段
+## Minimum artifact fields
 
-- SPEC：已批准 SPEC（含需求正文）/调研引用、Proposal 取舍、方案、可测判据、测试接缝、`smoke`（**选填**：一条可执行集成命令 + 期望退出码，DM 可在部分票完成时做早期集成冒烟，并在 ③ 合流后、push 前执行；不写则记 `smoke: none` 并在 SPEC 里说明理由，由 DM 在 ③ 合流后重跑门时**显式接受**并写进交付回报（终审触发时由终审 session 接受）——「没写」不等于「不需要」）、范围外、依赖。
-- ticket：目标、输入、判据、判定面、文件边界、依赖、状态、验证、`gitlab_issue`；状态取值 `REVIEW` / `REOPEN` / `DONE` / `BLOCKED`（均由 `apdt-dir/artifacts/ticket.schema.yaml` 的 `status_values` 强制）；`REVIEW` 记 `candidate_commit` / `review_commit` / `evidence_commit`，`REOPEN` 记失败候选 `candidate_commit` + `reopen_reason`（指回判词），`BLOCKED` 记 `reopen_reason`（阻塞源），`DONE` 补 `merge_commit` / `push_remote`；硬件另记设备与退出证据。
-- 验证计划：`seq`、`track`、`status`、SPEC 与 sha256、逐 AC 判定面、纵向交付链、WIP；device 轨再加设备矩阵。采集策略按 `apdt-dir/policy.md` 因场景选择，不是必填协议。
+- SPEC: the approved SPEC (including the requirement text) / research references, Proposal trade-offs, the approach,
+  testable criteria, test seams, `smoke` (**optional**: one executable integration command + expected exit code, which DM
+  may run as an early integration smoke when some tickets are done, and must run after ③ and before push; if it is not
+  written, record `smoke: none` and explain the reason in the SPEC, and DM **explicitly accepts** it when re-running the
+  gates after ③ and writes that into the delivery report (accepted by the final review session when the final review is
+  triggered) — "not written" does not mean "not needed"), out of scope, dependencies.
+- ticket: goal, inputs, criteria, verdict surface, file boundary, dependencies, status, verification, `gitlab_issue`;
+  status values `REVIEW` / `REOPEN` / `DONE` / `BLOCKED` (all enforced by `status_values` in
+  `apdt-dir/artifacts/ticket.schema.yaml`); `REVIEW` records `candidate_commit` / `review_commit` / `evidence_commit`,
+  `REOPEN` records the failed candidate `candidate_commit` + `reopen_reason` (pointing back to the verdict), `BLOCKED`
+  records `reopen_reason` (the blocking source), `DONE` adds `merge_commit` / `push_remote`; hardware additionally records
+  the device and exit evidence.
+- Verification plan: `seq`, `track`, `status`, the SPEC and its sha256, the per-AC verdict surface, the vertical delivery
+  chain, WIP; the device track additionally records the device matrix. The collection strategy is chosen per scenario
+  following `apdt-dir/policy.md`; it is not a mandatory protocol.
 
-字段可按项目模板调整；格式完整不能替代内容可验证。
+Fields may be adjusted per project template; a complete format cannot replace verifiable content.
 
-## 循环
+## Loop (循环)
 
-有未覆盖项时经 DIR 交 DM 开新 ticket；有新需求时回到定义阶段。发布后进入下一轮，循环复用同一交付与验收口径。
+When something is uncovered, DIR hands it to DM to open a new ticket; when a new requirement appears, go back to the define
+phase. After release the next round begins, and the loop reuses the same delivery and acceptance wording.

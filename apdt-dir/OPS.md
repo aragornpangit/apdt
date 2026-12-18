@@ -1,16 +1,16 @@
-# apdt 可选操作适配器
+# apdt optional operations adapters
 
-派发流程只使用 harness 原生 subagent 和返回通道，不要求下列设施。只有实际使用对应运行机制时才读取，不属于角色技能加载前置条件。
+The dispatch flow only uses the harness's native subagents and return channels; none of the facilities below are required. Read them only when you actually use the corresponding runtime mechanism — they are not a prerequisite for loading the role skill.
 
-| 任务 | 文档 |
+| Task | Doc |
 |---|---|
-| herdr pane / tab / 启动与容量 | [`ops/runtime.md`](ops/runtime.md) |
-| Orca worktree / 编排派发 / 终端消息 | [`harness/orca.md`](harness/orca.md) |
-| 收件箱消息、认领与收口 | [`ops/comms.md`](ops/comms.md) |
-| 多写者文件占用 | [`ops/file-claim.md`](ops/file-claim.md) |
-| helper 生命周期 | [`ops/helper.md`](ops/helper.md) |
-| 权限问题排查 | [`ops/permission-notes.md`](ops/permission-notes.md) |
-| 第三方技能 / MCP 点名 | [`ops/optional-skills.md`](ops/optional-skills.md) |
-| 可选运行设施分层 | [`ops/adapter-matrix.md`](ops/adapter-matrix.md) |
+| herdr pane / tab / startup and capacity | [`ops/runtime.md`](ops/runtime.md) |
+| Orca worktree / orchestrated dispatch / terminal messages | [`harness/orca.md`](harness/orca.md) |
+| Inbox messages, claiming and closing out | [`ops/comms.md`](ops/comms.md) |
+| Multi-writer file claims | [`ops/file-claim.md`](ops/file-claim.md) |
+| helper lifecycle | [`ops/helper.md`](ops/helper.md) |
+| Permission troubleshooting | [`ops/permission-notes.md`](ops/permission-notes.md) |
+| Third-party skills / MCP by name | [`ops/optional-skills.md`](ops/optional-skills.md) |
+| Optional runtime facility tiers | [`ops/adapter-matrix.md`](ops/adapter-matrix.md) |
 
-主流程只要求核心产物目录。`inbox/`、`locks/`、helper 和 herdr/Orca 派生资源属于可选运行状态，不应进入正式交付物。
+The main flow only requires the core artifact directories. `inbox/`, `locks/`, helper and herdr/Orca spawned resources are optional runtime state and should not end up in the formal deliverables.

@@ -1,0 +1,76 @@
+%% apdt — three-phase workflow (lean profile only): define → build → review_deliver
+%% Source of truth: apdt-dir/team/06-workflow.md, apdt-dir/apdt_contract.yaml
+flowchart TB
+  START(["User goal"]) --> DEF
+
+  subgraph P1["1 · Define (apdt-dir)"]
+    DEF["Confirm goal, out-of-scope and acceptance wording<br/>small change: AC goes into the ticket<br/>full need: AC in docs/pd/acceptance, user confirms"]
+    SPEC["SPEC written directly by apdt-dir with to-spec<br/>final on write, no second approval"]
+    READY["apdt-tm designs the readiness surface<br/>derived from the SPEC verification section"]
+    A14{"A14 readiness gate<br/>runs before the first apdt-de dispatch"}
+    DEF --> SPEC --> READY --> A14
+  end
+
+  A14 -->|pass| BUILD
+
+  subgraph P2["2 · Build (apdt-dm → apdt-de)"]
+    BUILD["apdt-dm splits tickets with to-tickets<br/>then implement-spec along the task graph"]
+    WT["apdt-dm creates one worktree per ticket with an explicit --base"]
+    IMPL["apdt-de closes one ticket with implement<br/>tdd red-green, then code-review as author self-check<br/>one ticket = one commit, no merge, no push"]
+    BUILD --> WT --> IMPL
+  end
+
+  IMPL --> REVIEW
+
+  subgraph P3["3 · Review and deliver (apdt-dm → apdt-spec-reviewer)"]
+    REVIEW["apdt-dm freezes review_set = all tickets of the SPEC<br/>dispatches one apdt-spec-reviewer that implemented none of them"]
+    VERDICT{"Per-ticket verdict<br/>PASS / FAIL / INCONCLUSIVE"}
+    SMOKE["Optional early per-SPEC integration smoke<br/>runs the SPEC smoke command, does not replace the post-merge gates"]
+    REVIEW --> VERDICT
+    VERDICT -->|some tickets done| SMOKE --> REVIEW
+  end
+
+  VERDICT -->|"FAIL or INCONCLUSIVE"| REWORK
+  VERDICT -->|"all tickets PASS"| CLOSE
+
+  subgraph RW["Rework loop"]
+    REWORK["apdt-dm checks environment and evidence first"]
+    FIX["apdt-dm dispatches apdt-de to fix<br/>ticket REOPEN with reopen_reason, back to REVIEW when fixed"]
+    REJUDGE["apdt-dm re-judges, reusing the original apdt-spec-reviewer session<br/>new session only if the old one is gone"]
+    BREAK{"2 rounds of FAIL / INCONCLUSIVE on one ticket?"}
+    BLOCK["Ticket → BLOCKED, escalate to apdt-dir<br/>change criteria, split, shrink scope or accept risk"]
+    REWORK --> FIX --> REJUDGE --> BREAK
+    BREAK -->|no| VERDICT
+    BREAK -->|yes| BLOCK
+  end
+
+  subgraph CL["Closeout, strictly in this order"]
+    CLOSE["① Conditional SPEC-level final review<br/>only on trigger: cross-ticket architecture, shared contract, high risk"]
+    MERGE["② apdt-dm merges once on the SPEC integration branch"]
+    GATES["③ Re-run all gates on the merged tree<br/>apdt verify --full plus the SPEC smoke command<br/>any FAIL blocks the push"]
+    PUSH["④ One push to the GitLab remote<br/>tickets move REVIEW → DONE"]
+    CLOSE --> MERGE --> GATES --> PUSH
+  end
+
+  PUSH --> SIGN
+
+  subgraph AC["Acceptance"]
+    SIGN{"Track?"}
+    SW["Software track: apdt-dir signs off each AC<br/>evidence = complete per-ticket verdicts + post-merge gates green<br/>no apdt-tm report required"]
+    DEV["Device track: apdt-tm executes the READY test plan<br/>captures evidence, writes the report<br/>apdt-dir signs off only after the report"]
+    SIGN -->|software| SW
+    SIGN -->|device| DEV
+  end
+
+  SW --> LOOP
+  DEV --> LOOP
+  LOOP["Uncovered item → apdt-dir → apdt-dm opens a new ticket<br/>New requirement → back to phase 1"]
+  LOOP --> DEF
+
+  classDef phase fill:#eef4ff,stroke:#3b6ea5,color:#10243a
+  classDef gate fill:#fff4e6,stroke:#b36b00,color:#3a2500
+  classDef warn fill:#fdecea,stroke:#b3261e,color:#3a0d0a
+  classDef ok fill:#eefaf0,stroke:#2f7d4f,color:#0f3320
+  class A14,VERDICT,BREAK,SIGN gate
+  class BLOCK warn
+  class PUSH,SW,DEV ok

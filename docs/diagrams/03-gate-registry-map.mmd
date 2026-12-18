@@ -1,0 +1,72 @@
+%% apdt — gate and registry map
+%% Source of truth: apdt-dir/checks/registry.yaml (78 entries, 28 check files, 38 gate ids),
+%% apdt-dir/apdt_contract.yaml (profiles.lean.gates), apdt-dir/bin/apdt
+flowchart TB
+  RUN["bash apdt-dir/bin/apdt verify --full &lt;project root&gt;<br/>runs every registered gate — strict: a SKIP that should have run counts as an evidence gap"]
+
+  subgraph S1["Structure, contract and registry"]
+    direction LR
+    G90["90-structure.sh<br/>A1 A2 A2b A3 A3b A3c A4 A6d A7 A8<br/>12 entries"]
+    G21["21-registry.sh<br/>REG · 2 entries"]
+    G22["22-closure.sh<br/>CLOSURE · 1 entry"]
+    G91["91-naming.sh<br/>NAME A19 · 3 entries"]
+  end
+
+  subgraph S2["Harness, platform and loading"]
+    direction LR
+    G07["07-a5-harness.sh · A5"]
+    G08["08-a5b-platform.sh · A5b"]
+    G09["09-a6-loading.sh · A6"]
+    G10["10-a6b-perharness.sh · A6b"]
+    G11["11-a6c-pi-coding-agent-agents.sh · A6c"]
+    G14["14-a6g-pi-coding-agent-whitelist.sh · A6g"]
+    G27["27-a6n-claudecode-agents.sh · A6n"]
+    G28["28-a6o-codebuddy-agents.sh · A6o"]
+    G36["36-a17-billion-context.sh · A17"]
+  end
+
+  subgraph S3["Skills, baselines and third party"]
+    direction LR
+    G13["13-a6f-role-skills.sh · A6f"]
+    G15["15-a6h-baseline.sh · A6h"]
+    G18["18-a6m-vendored.sh · A6m"]
+    G12["12-a6e-thirdparty.sh · A6e · WARN only"]
+  end
+
+  subgraph S4["Workflow, artifacts and delivery"]
+    direction LR
+    G16["16-a6i-workflow.sh<br/>A6i · 21 entries — largest single gate"]
+    G25["25-ci-yaml.sh · A9"]
+    G30["30-a-behavior-evals.sh · A11"]
+    G31["31-a11-artifact-schema.sh · A12"]
+    G32["32-a13-disposition.sh · A13"]
+    G33["33-a14-verification-readiness.sh<br/>A14 · 11 entries"]
+    G37["37-a18-inbox-seq.sh · A18"]
+    G39["39-a20-monitor-scheduling.sh · A20 · WARN only"]
+    G40["40-a21-review-verdict.sh · A21"]
+    G41["41-a22-review-verify.sh · A22"]
+  end
+
+  subgraph S5["Negative controls"]
+    direction LR
+    G29["29-a-neg-tokens.sh · A10<br/>every negative sample must declare an expect_token"]
+    NEG["run-negative.sh<br/>78 samples: inject a defect, expect the gate to turn red<br/>ok=78 fail=0 pending=0 blind=0"]
+  end
+
+  RUN --> S1
+  RUN --> S2
+  RUN --> S3
+  RUN --> S4
+  RUN --> S5
+  G29 --> NEG
+
+  LEGEND["Levels: 76 block, 2 warn · 38 gate ids across 28 check files · contract profiles.lean.gates = check, assert-guard"]
+
+  classDef runner fill:#eef4ff,stroke:#3b6ea5,color:#10243a
+  classDef warn fill:#fff4e6,stroke:#b36b00,color:#3a2500
+  classDef neg fill:#eefaf0,stroke:#2f7d4f,color:#0f3320
+  classDef legend fill:#f5f5f5,stroke:#888,color:#333
+  class RUN runner
+  class G12,G39 warn
+  class NEG neg
+  class LEGEND legend

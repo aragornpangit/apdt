@@ -1,14 +1,14 @@
-# 可选：多写者文件占用
+# Optional: multi-writer file claims
 
-只有多个角色必须共享同一文件且无法拆分时才启用；单写者工作区不需要锁仪式。
+Only enable this when several roles must share the same file and it cannot be split; a single-writer workspace needs no locking ceremony.
 
 ```bash
 bash apdt-dir/scripts/file-claim.sh check|claim|release <path> <owner>
 bash apdt-dir/scripts/file-claim.sh list
 ```
 
-- 锁记录位于主工作区 `locks/`，可用 `APDT_LOCKS_DIR` 覆盖；owner 应唯一标识持有实例。
-- `rc=3` 表示被他人占用，应等待、换路径或回报派发者，不能删除他人的活跃锁。
-- 锁有效期由 `APDT_CLAIM_TTL`（秒）配置；长任务按该策略续期。
-- 接管过期锁需记录原持有者；确认对方仍在写时不能仅因过期就抢占。
-- `inbox/` 与 `locks/` 自身不登记，正式产物仍须遵守单写者边界。
+- Lock records live in `locks/` in the main workspace and can be overridden with `APDT_LOCKS_DIR`; `owner` should uniquely identify the holding instance.
+- `rc=3` means the path is claimed by someone else: wait, pick another path, or report to the dispatcher — never delete another party's active lock.
+- The lock lifetime is configured by `APDT_CLAIM_TTL` (seconds); long-running tasks renew under that policy.
+- Taking over an expired lock must record the original owner; if the other party is still writing, you may not preempt it merely because it expired.
+- `inbox/` (收件箱) and `locks/` themselves are not registered; real artifacts must still respect the single-writer boundary.

@@ -1,55 +1,55 @@
-# APDT 设计
+# APDT Design
 
-> 本文只写设计立场、分层、角色形态、产物契约与门架构。现状事实以 `apdt-dir/apdt_contract.yaml` 和 `apdt-dir/team/` 为准；状态看板在 BACKLOG / CHANGELOG，工作流在 [`team/06-workflow.md`](apdt-dir/team/06-workflow.md)，角色职责在 [`team/01-org.md`](apdt-dir/team/01-org.md) 与各 `SKILL.md`。
+> This document covers only design positions, layering, role forms, artifact contracts (契约) and gate (门) architecture. Current facts are governed by `apdt-dir/apdt_contract.yaml` and `apdt-dir/team/`; the status board lives in BACKLOG / CHANGELOG, the workflow in [`team/06-workflow.md`](apdt-dir/team/06-workflow.md), and role responsibilities in [`team/01-org.md`](apdt-dir/team/01-org.md) and each `SKILL.md`.
 
-## 0. 三条设计立场
+## 0. Three design positions
 
-1. **AI 团队的瓶颈是上下文与证据，不是文档产量。** 能被机器判的规则一旦只写在散文里，就会漂移。
-2. **契约 ⊃ 门 ⊃ 文档。** 规则只有三种合法归属：契约里可机读、门里可执行、或纯解释性文字；解释性文字不得是唯一载体。
-3. **产物 = 接口。** 交付边界由产物定义，产物由 schema 定义，schema 由门校验；没有可重放证据的产物视为未完成。
+1. **The bottleneck of an AI team is context and evidence, not document output.** A rule a machine could judge drifts the moment it lives only in prose.
+2. **Contract ⊃ gate ⊃ docs.** A rule has only three legal homes: machine-readable in the contract, executable in a gate, or purely explanatory prose; explanatory prose must never be the sole carrier.
+3. **Artifact = interface.** The delivery boundary is defined by the artifact, the artifact by its schema, and the schema is validated by a gate; an artifact without replayable evidence counts as unfinished.
 
-## 1. 分层
-
-```text
-契约层  apdt_contract.yaml            谁能做什么、产物落哪、阈值多少（唯一事实源）
-门层    checks/<id>.sh + registry.yaml  把契约变成可执行判定 + 负控
-角色层  角色 × SKILL.md + 条件加载文档    只装当前阶段需要的上下文
-适配层  harness_matrix.yaml + ops/      平台差异只在这两层出现
-```
-
-上层不得推翻下层；下层不得复制上层的规则文本，只能引用 id。
-
-## 2. 角色形态
-
-形态由「是否持有跨任务状态」决定：DIR 持授权、DM 持 merge/push 权与集成 worktree、AM 持调研线、TM 持测试线，故常驻 pane；DE / apdt-spec-reviewer 是单任务子代理，派发即生、只回报派发者、结束即回收。完整拓扑、派发边与写权表见 [`team/01-org.md`](apdt-dir/team/01-org.md)，派发机制见 [`team/07b-dispatch.md`](apdt-dir/team/07b-dispatch.md)。
-
-apdt 独立 toolkit 只有一档 `lean`（DIR / DM / AM / DE / TM / apdt-spec-reviewer）。执行路径只有一条：`定义 → 实施 → 评审交付` 3 阶段，调研、readiness、设备执行都是阶段内条件动作；SPEC 由 DIR 用 `to-spec` 直接落盘（`spec_owner: apdt-dir`），纯软件轨 AC 由 DIR 凭逐票判词与合流后门直接签收（不需 TM 报告）。
-
-工作颗粒固定为 `{seq}.ac{NN}` / SPEC / ticket：AC 是验收原子，SPEC 是产品目标也是集成、全量测试、合流、push 与回滚的粒度，ticket 是实现判词颗粒。同一 SPEC 下全部 ticket 构成评审集合，由未参与实现的 `apdt-spec-reviewer` 逐票判词（初判 fresh context，返工重判复用原 session 并另存判词）；交付粒度是 SPEC，不是单票。角色主责颗粒与判词口径见 [`team/01-org.md`](apdt-dir/team/01-org.md) 与角色 `SKILL.md`。
-
-## 3. 产物契约
-
-产物类型以 `apdt-dir/artifacts/*.schema.yaml` 与契约 `naming_contract` / `workflow_contract` 为准；权威写者与必备证据块见 [`team/01-org.md`](apdt-dir/team/01-org.md) 的写权表。schema 字段分三类：**标识**（seq / version / 上级引用）、**内容**（业务字段）、**证据**（`cmd` / `exit` / `sha`）。已落地的门按对应 schema 校验必填并重放可执行证据；尚未落地的产物类型按 `harness/BACKLOG.md` D1 记为结构化校验债务。产物位置按项目约定（见 `team/05-dirs.md`），schema 只管形状不管路径。
-
-## 4. 门架构
+## 1. Layering
 
 ```text
-apdt-dir/checks/registry.yaml          id → 描述 / 级别 / 适用对象 / 负控样本
-apdt-dir/checks/<NN>-<id>-<slug>.sh    一道门一个文件
-apdt-dir/scripts/check-apdt.sh          兼容转发壳（唯一实现 bin/apdt）
-apdt-dir/checks/run-negative.sh        负控独立入口
+Contract layer   apdt_contract.yaml              who may do what, where artifacts land, what the thresholds are (sole source of truth)
+Gate layer       checks/<id>.sh + registry.yaml  turns the contract into executable verdicts plus negative controls
+Role layer       role × SKILL.md + conditionally loaded docs   only the context the current phase needs
+Adapter layer    harness_matrix.yaml + ops/      platform differences appear only in these two layers
 ```
 
-每个 check 必须声明 `negative`：注入违规样本必须变红；无负控视为未实现。`block` 级变红即阻断，`warn` 必须在 registry 写明理由。新增 check 须同 PR 附负控运行记录。`check-apdt.sh` 退出码 `0`=PASS / `1`=FAIL / `4`=INCONCLUSIVE；`4` 表示一段可执行检查都没真跑过，不得据此判 PASS。门禁类脚本的 `2` / `3` / `5` 以契约 `exit_codes` 为准。
+An upper layer may not override a lower one; a lower layer may not copy the rule text of an upper one, it may only reference an id.
 
-## 5. 上下文经济
+## 2. Role forms
 
-预算分两层：`skill_budgets`（SKILL.md 字节）与 `closure_budgets`（must-read 行数，按 pane / 子代理两档设上限）。数值只读契约，实测读数用 `check-closure.sh --verbose`。`skill_budgets` 只允许「删同等额度才可上调」；闭包按 must-read / on-demand 两档统计，纯路径提及不计入 must-read 但须被门识别为 on-demand。常驻 pane 超标靠**条件加载**解决，不靠调大预算。
+The form is decided by whether the role holds state across tasks: DIR holds authorization, DM holds merge/push rights and the integration worktree, AM holds the research line, TM holds the test line, so they are resident panes; DE / apdt-spec-reviewer are single-task subagents, created on dispatch, reporting only to their dispatcher, and reclaimed when they finish. For the full topology, dispatch edges and write-permission table see [`team/01-org.md`](apdt-dir/team/01-org.md); for the dispatch mechanism see [`team/07b-dispatch.md`](apdt-dir/team/07b-dispatch.md).
 
-## 6. 证据经济
+The standalone apdt toolkit has exactly one tier (档位), `lean` (DIR / DM / AM / DE / TM / apdt-spec-reviewer). There is only one execution path: `Define → Implement → Review & Deliver` in 3 phases (阶段), with research, readiness and device execution all conditional actions inside a phase; DIR writes the SPEC straight to disk with `to-spec` (`spec_owner: apdt-dir`), and on a pure software track DIR signs off the AC directly on the per-ticket verdicts (判词) plus the post-merge gates (no TM report needed).
 
-每个产物的可重放块是命令 + 退出码 + SHA 三元组，门重放一次并记录；报告口径为「结论 + 证据路径/SHA + 残余」。测试按阶梯：DE 跑受影响测试 + 一条关键回归，`apdt-spec-reviewer` 跑静态门 + 票面/影响面测试，每个 SPEC 在其 integration 分支上只跑一次完整套件。只有 exact `tree SHA + command + tool versions + config hash` 的成功结果可复用；失败、override、INCONCLUSIVE 与工具/config 漂移不得命中。评审按风险分层：票级独立评审始终必需，跨票架构 / 共享契约 / 高风险 SPEC 再加一次 SPEC 级终审。
+The unit of work is fixed as `{seq}.ac{NN}` / SPEC / ticket: the AC is the acceptance atom, the SPEC is the product goal and also the unit of integration, full test runs, merge, push and rollback, and the ticket is the unit of implementation verdicts. All tickets under the same SPEC form the review set, and an `apdt-spec-reviewer` that took no part in the implementation gives a verdict per ticket (first pass in a fresh context; on rework, reuse the original session and store the verdict separately); the delivery unit is the SPEC, not a single ticket. For each role's unit of responsibility and the verdict criteria see [`team/01-org.md`](apdt-dir/team/01-org.md) and the role `SKILL.md`.
 
-## 7. 演进规则
+## 3. Artifact contracts
 
-契约 `version` 单调递增；破坏性变更须带迁移脚本。预算上调须在同 PR 给出「删掉/下沉了什么」。CHANGELOG 只记「为什么变」，不重述 diff。不引入外部 tracker / 数据库：事实源仍是 git + artifacts；不为「看起来工程化」增加文档数量，也不把流程细节塞回 SKILL.md。被拒机制与理由见 [`team/09-check.md`](apdt-dir/team/09-check.md) 之外的历史记录（CHANGELOG / BACKLOG），本文不复述。
+Artifact types are governed by `apdt-dir/artifacts/*.schema.yaml` and the contract's `naming_contract` / `workflow_contract`; for the authoritative writers and the required evidence blocks see the write-permission table in [`team/01-org.md`](apdt-dir/team/01-org.md). Schema fields fall into three groups: **identity** (seq / version / parent reference), **content** (business fields) and **evidence** (`cmd` / `exit` / `sha`). Gates that have landed validate the required fields against the matching schema and replay the executable evidence; artifact types that have not landed yet are recorded as structured-validation debt under `harness/BACKLOG.md` D1. Artifact locations follow the project convention (see `team/05-dirs.md`); a schema governs shape, not path.
+
+## 4. Gate architecture
+
+```text
+apdt-dir/checks/registry.yaml          id → description / level / applicable target / negative-control sample
+apdt-dir/checks/<NN>-<id>-<slug>.sh    one gate per file
+apdt-dir/scripts/check-apdt.sh          compatibility shell (the only implementation is bin/apdt)
+apdt-dir/checks/run-negative.sh        standalone entry point for negative controls
+```
+
+Every check must declare a `negative`: injecting a violating sample must turn it red; a check with no negative control counts as unimplemented. A red `block`-level check blocks immediately, and a `warn` must state its reason in the registry. A new check must ship a negative-control run record in the same PR. The exit codes of `check-apdt.sh` are `0`=PASS / `1`=FAIL / `4`=INCONCLUSIVE; `4` means not a single executable check really ran, so PASS must not be concluded from it. The `2` / `3` / `5` codes of gating scripts follow the contract's `exit_codes`.
+
+## 5. Context economy
+
+The budget has two layers: `skill_budgets` (SKILL.md bytes) and `closure_budgets` (must-read line counts, capped separately for panes and subagents). The numbers are read from the contract only; for measured readings use `check-closure.sh --verbose`. `skill_budgets` may only be raised by "deleting an equal amount first"; closures are counted in two tiers, must-read and on-demand, and a bare path mention does not count as must-read but must be recognized by a gate as on-demand. A resident pane over budget is solved by **conditional loading**, not by inflating the budget.
+
+## 6. Evidence economy
+
+The replayable block of every artifact is the triple command + exit code + SHA; a gate replays it once and records the result, and the reporting convention is "conclusion + evidence path/SHA + residue". Testing is tiered: DE runs the affected tests plus one key regression, `apdt-spec-reviewer` runs the static gates plus the ticket-surface / impact-surface tests, and each SPEC runs the full suite exactly once on its integration branch. Only a successful result with an exact `tree SHA + command + tool versions + config hash` may be reused; failures, overrides, INCONCLUSIVE and tool/config drift must not match. Review is stratified by risk: an independent ticket-level review is always required, and a cross-ticket architecture change / shared contract / high-risk SPEC gets one extra SPEC-level final review.
+
+## 7. Evolution rules
+
+The contract `version` increases monotonically; a breaking change must ship a migration script. A budget increase must state in the same PR "what was deleted or pushed down". The CHANGELOG records only "why it changed", it does not restate the diff. No external tracker or database: the source of truth stays git + artifacts; do not add documents just to "look engineered", and do not push process details back into SKILL.md. For rejected mechanisms and the reasons see the historical records (CHANGELOG / BACKLOG) beyond [`team/09-check.md`](apdt-dir/team/09-check.md); this document does not repeat them.

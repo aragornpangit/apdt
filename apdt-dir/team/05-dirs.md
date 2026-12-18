@@ -1,26 +1,30 @@
-# 目录与产物边界
+# Directories and artifact boundaries
 
-1. 产物位置由任务或项目约定；只写明确分配的路径，不擅自创建平行目录。
-2. 需求、调研、实现、评审和运行时消息可有不同负责人，但同一产物只设一个权威写者。
-3. 实现者和评审者默认通过回报交付证据；需要落盘时写入任务指定位置。
-4. 临时文件、运行时通道和本地凭证不得混入正式交付物或提交。
+1. Artifact locations follow the task or project convention; write only to explicitly assigned paths and never create a
+   parallel directory on your own.
+2. Requirements, research, implementation, review and runtime messages may have different owners, but a given artifact has
+   exactly one authoritative writer.
+3. Implementers and reviewers deliver evidence by reporting by default; when something must be written to disk, write it to
+   the location the task specifies.
+4. Temporary files, runtime channels and local credentials must never be mixed into formal deliverables or commits.
 
-没有既有约定时，可采用以下可选布局：
+When no convention exists, the following optional layout may be used:
 
 ```text
-docs/pd/acceptance/ AC 前置验收标准（DIR 起草、用户确认；`{seq}.acc-…`）
-docs/pd/spec/      技术规格（DIR 用 to-spec 直接落盘）
-docs/dev/tickets/  开发工单（DM 写入；`{seq}.tck{NN}-…`）
-docs/test/plan/   测试计划（一份 YAML 两节：`readiness` 判定面 + `plan` 用例表；apdt-tm 写入；`{seq}.tp{NN}-…-V{N}.yaml`）
-docs/test/report/ 测试报告（apdt-tm 写入；`{seq}.tr{NN}`）
-docs/dev/evidence/ 设备与测试采集证据（TM 直接写入）
-docs/dev/reviews/ 逐票独立评审判词（apdt-spec-reviewer 写入；`{seq}.tck{NN}.review-…`）
-docs/analysisDpt/      调研报告（`{seq}.ana{NN}-…`，AM 写入）与 Proposal
-docs/handoff/      角色续接件（用户在会话结束前显式触发 `handoff`；仅**同角色**跨 session 用：做到哪、下一步、未决项；模板见 03-comms.md）
-                   ＋ 验收处置表（条件件：`{seq}-disposition-*.tsv`；直通 PASS 不生成。DM 单写，DIR 裁决、apdt-spec-reviewer 核证据）
-                   ※ 跨角色**通信**不走这里：走 `inbox/` + 门铃（ops/comms.md）或平台原生回报通道。
-inbox/<role>/      启用收件箱适配器（init-project --with-comms）后的运行时消息；默认不建
-locks/             启用文件占用适配器后的锁目录；默认不建
+docs/pd/acceptance/ AC prerequisite acceptance criteria (DIR drafts, user confirms; `{seq}.acc-…`)
+docs/pd/spec/      technical spec (DIR 用 to-spec 直接落盘 — DIR lands it directly with to-spec)
+docs/dev/tickets/  development tickets (DM writes; `{seq}.tck{NN}-…`)
+docs/test/plan/   test plan (one YAML with two sections: `readiness` verdict surface + `plan` case table; apdt-tm writes; `{seq}.tp{NN}-…-V{N}.yaml`)
+docs/test/report/ test report (apdt-tm writes; `{seq}.tr{NN}`)
+docs/dev/evidence/ device and test collection evidence (TM writes directly)
+docs/dev/reviews/ per-ticket independent review verdicts (apdt-spec-reviewer writes; `{seq}.tck{NN}.review-…`)
+docs/analysisDpt/      research reports (`{seq}.ana{NN}-…`, AM writes) and Proposal
+docs/handoff/      role continuation documents (the user explicitly triggers `handoff` before the session ends; only for the **same role** across sessions: where it got to, next step, open items; template in 03-comms.md)
+                   ＋ acceptance disposition table (conditional artifact: `{seq}-disposition-*.tsv`; not generated for a straight-through PASS. DM is the single writer, DIR rules, apdt-spec-reviewer checks the evidence)
+                   ※ cross-role **communication** does not go here: use `inbox/` + doorbell (ops/comms.md) or the platform-native reporting channel.
+inbox/<role>/      runtime messages once the inbox adapter is enabled (init-project --with-comms); not created by default
+locks/             lock directory once the file-claim adapter is enabled; not created by default
 ```
 
-`apdt-dir/scripts/init-project.sh <项目根>` 用于显式建立 APDT 默认目录，不是角色加载步骤。通用项目检查不要求这些目录存在。
+`apdt-dir/scripts/init-project.sh <项目根>` explicitly creates the APDT default directories; it is not a role loading step.
+Generic project checks do not require these directories to exist.

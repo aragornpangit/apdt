@@ -1,36 +1,36 @@
-# 可选：helper 适配器（常驻角色的临时分身）
+# Optional: the helper adapter (a temporary alter ego for a resident role)
 
-helper 是常驻 pane 角色（`apdt-dir` / `apdt-dm` / `apdt-am` / `apdt-tm`）的临时执行分身，**不是角色**：契约 `skills:` 与 `naming.roles` 里都没有它，它没有自己的 `run_id`，用的是本体技能（`apdt-dm-helper` 加载的就是 `apdt-dm`）。只有在待办可独立拆分、额外容量有收益、且本体仍在处理其他工作时才启用；是否派生由本体判断。
+A helper is a temporary execution alter ego of a resident pane role (`apdt-dir` / `apdt-dm` / `apdt-am` / `apdt-tm`), **not a role**: it appears in neither the contract's (契约) `skills:` nor `naming.roles`, it has no `run_id` of its own, and it uses the principal body's skill (`apdt-dm-helper` loads `apdt-dm`). Use one only when the backlog can be split off independently, the extra capacity pays off, and the principal body is still busy with other work; whether to spawn (派生) is the principal body's call.
 
-判据（可观测，2026-11-04 裁定）：本体 pane 处于工作态、且同一角色有 ≥1 条待办超过 10 分钟未处理；旧口径「忙不过来 / 回报积压 / 仍有待办 三条同时成立」因无可观测判据已废弃。
+Criterion (observable, ruled on 2026-11-04): the principal body's pane is in a working state, and the same role has ≥1 backlog item left unprocessed for more than 10 minutes; the old rule of thumb — "overwhelmed / reports piling up / backlog still open, all three at once" — is retired because it had no observable criterion.
 
-## 派生 → 派活 → 汇总裁
+## Spawn → assign work → report back and review
 
 ```bash
 bash apdt-dir/scripts/spawn-helper.sh <apdt-dir|apdt-dm|apdt-am> "<任务>"
-bash apdt-dir/scripts/helper-report.sh <本体角色> <回报正文文件>   # 分身侧执行
-bash apdt-dir/scripts/close-helper.sh <apdt-dir|apdt-dm|apdt-am>      # 本体侧回收
+bash apdt-dir/scripts/helper-report.sh <本体角色> <回报正文文件>   # run on the helper side
+bash apdt-dir/scripts/close-helper.sh <apdt-dir|apdt-dm|apdt-am>      # reaped on the principal body side
 ```
 
-- **派生**：平台由 `runtime-detect.sh` 判定，herdr 与 orca **都支持**。
-  - **harness 继承本体**（2026-12-07 修）：`harness-detect.sh` 判本进程所在会话 ⇒ 注册表 `.apdt/panes.tsv` 第 4 列 ⇒ 才回落 `codebuddy`（回落时 stderr 告警并建议显式 `--harness`）。旧行为恒回落 `codebuddy`（全仓无人设 `APDT_HARNESS`），本体跑 claudecode/codex/pi 时派出的 helper 技能加载方式与权限档全错。跑 `--dry-run` 会打印 `harness=<名>（来源=explicit|detected|registry|default）`。
-  - herdr：在派生者自身 pane 所在的 tab 内、从派生者 pane 向下 split，label `{角色}-helper`（需在派生者 pane 内执行）。
-  - orca：`orca terminal create` 起一个 title 为 `{角色}-helper` 的终端，登记回收台账 `.apdt/orca-terminals.tsv` 与寻址注册表 `.apdt/panes.tsv`；headless 下 `set-pane-title` 不可靠，身份以注册表为准。
-  - 裸跑（`none`）无 helper，`unknown`（两平台标记冲突）直接拒绝、不猜。
-- **派活**：任务随派生**一次性**下发，写清输入、边界、产物和回报；此后不再向它发送任何输入框内容。技能同本体（`apdt-dir`→`apdt-dir` / `apdt-dm`→`apdt-dm` / `apdt-am`→`apdt-am`）。
-- **汇总审核**：helper 默认无独立收件箱、不收件，成果用 `helper-report.sh` **单向**写回本体（`inbox/<本体>/`，方向 `{角色}-helper2{角色}`，无门铃）；本体扫箱收取、核验后自行入账，结论归本体。
-- **不承担独立裁决**：merge、push、回滚、发布四权都不可移交，始终由 `apdt-dm` 本体执行；硬件设备写操作同样归本体。共享设备操作仍按项目授权。
+- **Spawn**: the platform is decided by `runtime-detect.sh`; herdr and orca **both support it**.
+  - **The harness is inherited from the principal body** (fixed 2026-12-07): `harness-detect.sh` checks the session this process lives in ⇒ column 4 of the registry `.apdt/panes.tsv` ⇒ and only then falls back to `codebuddy` (on fallback it warns on stderr and suggests an explicit `--harness`). The old behaviour always fell back to `codebuddy` (nobody in the repo sets `APDT_HARNESS`), so when the principal body ran claudecode/codex/pi, the helper it spawned loaded the wrong skills and the wrong permission tier. Running with `--dry-run` prints `harness=<name>（来源=explicit|detected|registry|default）`.
+  - herdr: inside the tab that holds the spawner's own pane, split downwards from the spawner's pane, labelled `{角色}-helper` (must be run inside the spawner's pane).
+  - orca: `orca terminal create` starts a terminal titled `{角色}-helper` and registers it in the reap ledger `.apdt/orca-terminals.tsv` and the addressing registry `.apdt/panes.tsv`; under headless, `set-pane-title` is unreliable, so the registry is the authority for identity.
+  - Bare runs (`none`) have no helper, and `unknown` (the two platforms' markers conflict) is refused outright rather than guessed.
+- **Assign work**: the task is handed over **once**, together with the spawn, spelling out the inputs, the boundaries, the artifacts and the report; after that, send nothing further to its input box. The skill is the principal body's (`apdt-dir`→`apdt-dir` / `apdt-dm`→`apdt-dm` / `apdt-am`→`apdt-am`).
+- **Report back and review**: by default a helper has no inbox (收件箱) of its own and receives nothing; its results are written back **one-way** to the principal body with `helper-report.sh` (`inbox/<principal body>/`, direction `{角色}-helper2{角色}`, no doorbell); the principal body scans its inbox, verifies and books the results itself — the conclusion belongs to the principal body.
+- **It carries no independent adjudication**: the four powers of merge, push, rollback and release can never be transferred and are always executed by the `apdt-dm` principal body; hardware device write operations likewise belong to the principal body. Shared device operations still follow project authorization.
 
-完成后用 `close-helper.sh` 回收（herdr 关 pane；orca `terminal close` 并清注册表行）。关闭前确认成果已入账、工作区已清理、相关消息已收口；保留派生者 pane / 终端，不连带关闭其他资源。孤儿回收：`orca-reap.sh` 按台账统一处理。
+When it is done, reap it with `close-helper.sh` (herdr closes the pane; orca runs `terminal close` and clears the registry row). Before closing, confirm the results are booked, the workspace is cleaned up and the related messages are closed out; keep the spawner's pane / terminal and do not take other resources down with it. Orphan reaping: `orca-reap.sh` handles them uniformly from the ledger.
 
-## 触发面：谁让「积压可见」真的发生
+## Trigger surface: who actually makes "the backlog is visible" happen
 
-F1 的 `ROLE_BACKLOG` 只有在 `monitor-tick.sh` **周期性运行**时才会产生；脚本本身不会自己跑。
-**不默认修改系统 crontab**（共享状态，须用户裁定）。触发义务归**启用 helper 的项目的当班 DIR（或该项目维护者）**：
+F1's `ROLE_BACKLOG` is only produced when `monitor-tick.sh` **runs periodically**; the script never runs by itself.
+**The system crontab is not modified by default** (it is shared state and needs a user ruling). The duty to trigger belongs to **the on-duty DIR of the project that enabled helper (or that project's maintainer)** (触发义务归启用 helper 的项目的当班 DIR):
 
-- 有人值守时，DIR 在开始一轮派工前手动跑一次 `bash apdt-dir/scripts/monitor-tick.sh --root <项目根>`；
-  若本轮较长，按需要重复跑。收到 `ROLE_BACKLOG` 点名后由该常驻角色本体决定是否派生 helper，
-  哨兵不替它决策。
-- 需要自动周期化时，由 DIR **请用户裁定**后再执行 `monitor-install.sh`；未经裁定不得代挂 cron。
-- `apdt-dir/checks/` 的 WARN 门 A20 核验这条责任：若 helper 已启用、`monitor-tick.sh` 未挂 cron、
-  且本文档未交代人工挂载责任，则报 WARN（不阻断），提醒补上责任主体。
+- When someone is on duty, DIR runs `bash apdt-dir/scripts/monitor-tick.sh --root <项目根>` manually once before starting a round of dispatch (派发);
+  repeat it as needed if the round is long. Once `ROLE_BACKLOG` names a role, that resident role's principal body decides whether to spawn a helper —
+  the sentinel does not decide for it.
+- When periodic automation is wanted, DIR **asks the user to rule on it** first and only then runs `monitor-install.sh`; cron must not be installed on the user's behalf without such a ruling.
+- The WARN gate (门) A20 in `apdt-dir/checks/` verifies this responsibility: if helper is enabled, `monitor-tick.sh` is not on cron,
+  and this doc does not state who is responsible for mounting it manually, it reports WARN (non-blocking) as a reminder to name an owner.
